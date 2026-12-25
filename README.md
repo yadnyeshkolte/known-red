@@ -11,7 +11,7 @@ Coding agents often "fix" a failure they did not cause. Known Red gives them a s
 | Answer | When | What the agent is told |
 |---|---|---|
 | **Seen before** | Same repo, same test, same error on another branch, and a rerun of that same commit passed | Rerun once. If it goes red again, it is yours. |
-| **Main is broken** | Two commits on main failed the same way, and no rerun has passed since | Check main before you change your code. |
+| **Main is broken** | Two commits on main failed the same way in the last 7 days, and no rerun has passed since | Check main before you change your code. |
 | **Not proven flaky** | It failed the same way elsewhere, but no rerun ever passed | It could be real. Investigate it as yours. |
 | **Red again** | This commit was already rerun | It is yours. |
 | **No earlier record** | Nothing matches exactly | It is yours. |

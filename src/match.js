@@ -85,8 +85,9 @@ export function decide(failure, records) {
 
   const proofs = earlier.filter((r) => r.outcome === 'passed_on_rerun');
   const lastProof = proofs[0]?.at ?? '';
-  const mainSince = new Set(earlier.filter((r) => isMain(r.branch) && r.outcome !== 'passed_on_rerun' && r.at > lastProof).map((r) => r.sha));
-  if (mainSince.size >= 2) return done('main_broken', `${mainSince.size} commits on main failed with this test and this error, and no later rerun has passed.`);
+  const recent = Date.parse(failure.at) - 7 * 864e5; // a break on main that is older than a week has most likely been fixed
+  const mainSince = new Set(earlier.filter((r) => isMain(r.branch) && Date.parse(r.at) >= recent && r.outcome !== 'passed_on_rerun' && r.at > lastProof).map((r) => r.sha));
+  if (mainSince.size >= 2) return done('main_broken', `${mainSince.size} commits on main failed with this test and this error in the last 7 days, and no later rerun has passed.`);
 
   const branches = new Set(earlier.map((r) => r.branch)).size;
   const where = `${branches} other ${branches === 1 ? 'branch' : 'branches'}`;

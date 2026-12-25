@@ -48,6 +48,7 @@ test('main is broken after two red commits with no later pass', () => {
   const main = [rec({ branch: 'main', sha: 'm1', at: '2026-12-05' }), rec({ branch: 'main', sha: 'm2', at: '2026-12-06' })];
   assert.equal(verdict(main), 'main_broken');
   assert.equal(verdict(main.slice(1)), 'seen_unproven');
+  assert.equal(verdict(main, { ...now, at: '2026-12-30' }), 'seen_unproven', 'an old break on main is not a current one');
   assert.equal(verdict([...main, rec({ outcome: 'passed_on_rerun', at: '2026-12-01' })]), 'main_broken');
   assert.equal(verdict([...main, rec({ outcome: 'passed_on_rerun', at: '2026-12-07' })]), 'seen_before');
 });
