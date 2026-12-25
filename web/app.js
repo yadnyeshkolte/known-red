@@ -18,7 +18,7 @@ const h = (tag, props = {}, ...kids) => {
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const full = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const runLink = (f) => (/^[\w.-]+\/[\w.-]+$/.test(f.repo) && /^\d+$/.test(f.run) ? `https://github.com/${f.repo}/actions/runs/${f.run}` : null);
+const runLink = (f) => (/^[\w.-]+\/[\w.-]+$/.test(f.repo) && /^[1-9]\d*$/.test(f.run) ? `https://github.com/${f.repo}/actions/runs/${f.run}` : null);
 const safeLink = (u) => (/^https:\/\/github\.com\//.test(u ?? '') ? u : null);
 const RERUN = { passed_on_rerun: 'A rerun of the same commit passed', failed_again: 'A rerun failed again', none: 'No rerun recorded' };
 const SHORT = { seen_before: 'Seen before', main_broken: 'Main is broken', seen_unproven: 'Not proven flaky', failed_again: 'Red again', no_record: 'No earlier record' };
@@ -51,7 +51,7 @@ function branchMap(f, d) {
     const passed = r.outcome === 'passed_on_rerun';
     const label = `${mine ? 'This failure' : r.branch}\n${full.format(new Date(r.at))} UTC\n${r.job}\n${RERUN[r.outcome] ?? RERUN.none}`;
     return h('a', {
-      class: `mark${passed ? ' pair' : ''}`, href: runLink(r), target: '_blank', rel: 'noreferrer', 'aria-label': `${label.replaceAll('\n', ', ')}. Open the run on GitHub`,
+      class: `mark${passed ? ' pair' : ''}`, href: runLink(r), target: '_blank', rel: 'noreferrer', 'aria-label': `${label.replaceAll('\n', ', ')}${runLink(r) ? '. Open the run on GitHub' : ''}`,
       'data-tip': label, style: { left: `${d.earlier.length ? ((Date.parse(r.at) - start) / span) * 100 : 50}%` },
     }, h('span', { class: 'red' }), passed && [h('span', { class: 'join' }), h('span', { class: 'green' })]);
   };
@@ -99,7 +99,7 @@ function detail(x) {
 
 function failures(id) {
   const repos = [...new Set(items.map((x) => x.f.repo))].sort();
-  const pick = (label, key, options) => h('label', {}, label, h('select', { onchange: (e) => { state[key] = e.target.value; draw(); } },
+  const pick = (label, key, options) => h('label', {}, label, h('select', { 'data-filter': key, onchange: (e) => { state[key] = e.target.value; draw(); box.querySelector(`[data-filter=${key}]`).focus(); } },
     options.map(([v, t]) => h('option', { value: v, selected: state[key] === v }, t))));
   const box = h('div', { class: `split${id ? ' open' : ''}` });
   const draw = () => {
@@ -192,7 +192,9 @@ function proof() {
 function route() {
   const [, page = '', id] = location.hash.split('/');
   const name = { try: 'try', proof: 'proof' }[page] ?? 'failures';
-  for (const a of document.querySelectorAll('[data-page]')) a.toggleAttribute('aria-current', a.dataset.page === name);
+  for (const a of document.querySelectorAll('[data-page]')) {
+    if (a.dataset.page === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
   tip.hidden = true;
   const top = document.querySelector('.rows')?.scrollTop;
   app.replaceChildren(name === 'try' ? tryPage() : name === 'proof' ? proof() : failures(page === 'f' ? id : undefined));
@@ -217,4 +219,5 @@ for (const type of ['pointerover', 'focusin']) document.addEventListener(type, s
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') tip.hidden = true; });
 document.addEventListener('scroll', () => { tip.hidden = true; }, true);
 addEventListener('hashchange', route);
+document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefault(); (document.getElementById('detail') ?? app).focus(); }); // keeps the page's own address
 load().then(route, () => app.replaceChildren(h('p', { class: 'loading' }, 'The failure history could not be read. If you run this yourself, check the terminal for the reason.')));

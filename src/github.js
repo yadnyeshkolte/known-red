@@ -5,7 +5,7 @@ import { parseLog } from './parse.js';
 import { pool } from './ledger.js';
 
 const run = promisify(execFile);
-const REPO = /^[\w.-]+\/[\w.-]+$/;
+const REPO = /^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/; // never only dots: this goes into an API path
 
 export function readTarget(target, runId) {
   const m = String(target).match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/);

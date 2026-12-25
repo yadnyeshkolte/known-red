@@ -7,6 +7,7 @@ const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 export function replay(failures, cases) {
   return cases.map((c) => {
     const mine = failures.filter((f) => f.repo === c.repo && f.run === c.run && f.job === c.job);
+    if (!mine.length) throw new Error(`No failure record for case ${c.repo} run ${c.run}, job ${c.job}.`);
     // the known outcome of this run is hidden from its own check
     return { ...c, test: mine[0].test, verdict: worst(mine.map((f) => decide({ ...f, attempt: 1 }, failures))).verdict };
   });

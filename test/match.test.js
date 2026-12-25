@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalise, keyOf, cleanBranch, decide, worst } from '../src/match.js';
+import { readTarget } from '../src/github.js';
 
 const base = { repo: 'o/r', test: 'TestA', error: 'got 5, want 6' };
 const now = { ...base, branch: 'mine', sha: 'now', at: '2026-12-10' };
@@ -18,6 +19,11 @@ test('numbers, paths and source locations do not count as error text', () => {
 test('a long error keeps its key when a number gets longer', () => {
   const e = (port) => `exit 1, output "Port ${port} is in use by another program, moved to ${port}1, set in /tmp/x${port}/c.toml ${'and then some more words '.repeat(12)}`.slice(0, 300);
   assert.equal(keyOf({ ...base, error: e(80) }), keyOf({ ...base, error: e(49714) }));
+});
+
+test('a repo name made of dots is refused', () => {
+  assert.throws(() => readTarget('../..', '1')); assert.throws(() => readTarget('https://github.com/a/../actions/runs/1'));
+  assert.equal(readTarget('vercel/next.js', '1').repo, 'vercel/next.js');
 });
 
 test('a personal branch prefix is removed, a usual one stays', () => {

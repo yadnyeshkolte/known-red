@@ -5,6 +5,8 @@ const GO_FAIL = /^\s*--- FAIL: (\S+)/;
 const GO_SUM = /^=== FAIL: \S+ (\S+)/; // gotestsum's summary
 const GO_MARK = /^\s*(?:=== (?:RUN|CONT|NAME|PAUSE|FAIL:)|--- (?:PASS|FAIL|SKIP):|(?:FAIL|ok|PASS)\b)/;
 const JS_FAIL = /^\s*FAIL\s+(\S.*? > .+?)\s*$/;
+const JEST_FILE = /^\s*FAIL\s+(?!.* > )(?:\S+ )?(\S+\.[cm]?[jt]sx?)(?:\s+\([\d.]+ m?s\))?\s*$/;
+const JEST_TEST = /^\s*● (?!Console$)(\S.*?)\s*$/;
 const PY_FAIL = /^FAILED (\S+::\S+)(?: - (.+))?$/;
 const TELLS = /Error:|error|expected|want|got|panic|Timeout|timed out|_test\.go:\d+: \S/;
 const NOISE = /^(?:Error Trace:|Test:|=== |--- |⎯)/;
@@ -73,18 +75,42 @@ function goErrors(lines) {
 /** Line numbers move when a file is edited, so they are not part of a test's name. */
 const jsName = (n) => n.replace(/(\.[cm]?[jt]sx?):\d+(?::\d+)?/g, '$1').replace(/\s+/g, ' ');
 
+/** Vitest: "FAIL file > test", then the error. Tests that share one error are listed on lines right after each other. */
+function vitestErrors(lines) {
+  const found = new Map();
+  lines.forEach((line, i) => {
+    const name = line.match(JS_FAIL)?.[1];
+    if (!name || found.get(jsName(name))) return;
+    let from = i + 1;
+    while (JS_FAIL.test(lines[from] ?? '')) from++;
+    let end = from;
+    while (end < lines.length && end < from + 15 && !JS_FAIL.test(lines[end])) end++;
+    found.set(jsName(name), firstError(lines.slice(from, end)));
+  });
+  return found;
+}
+
+/** Jest: "FAIL file", then one "● suite › test" block for each failed test. */
+function jestErrors(lines) {
+  const found = new Map();
+  let file = null;
+  lines.forEach((line, i) => {
+    file = line.match(JEST_FILE)?.[1] ?? (/^\s*(?:PASS\s|FAIL\s|Tests:\s)/.test(line) ? null : file);
+    const name = file && line.match(JEST_TEST)?.[1];
+    if (!name || found.get(`${file} > ${name}`)) return;
+    let end = i + 1;
+    while (end < lines.length && end < i + 16 && !JEST_TEST.test(lines[end]) && !JEST_FILE.test(lines[end])) end++;
+    found.set(`${file} > ${name}`, firstError(lines.slice(i + 1, end)));
+  });
+  return found;
+}
+
 /** @returns {{test:string,error:string}[]} parent Go tests are dropped when a subtest failed. */
 export function parseLog(log) {
   const lines = clean(log);
-  const found = goErrors(lines);
-  lines.forEach((line, i) => {
-    const js = line.match(JS_FAIL);
-    if (js && !found.get(jsName(js[1]))) found.set(jsName(js[1]), firstError(lines.slice(i + 1, i + 16).filter((l) => !JS_FAIL.test(l))));
-    const py = line.match(PY_FAIL);
-    if (py) found.set(py[1], tidy(py[2] ?? found.get(py[1]) ?? ''));
-  });
-  const names = [...found.keys()];
-  return names
-    .filter((n) => !SKIP.has(n) && !names.some((k) => k !== n && k.startsWith(n + '/')))
-    .map((test) => ({ test, error: found.get(test) }));
+  const go = goErrors(lines);
+  const names = [...go.keys()];
+  for (const n of names) if (SKIP.has(n) || names.some((k) => k.startsWith(`${n}/`))) go.delete(n);
+  const py = new Map(lines.flatMap((l) => { const m = l.match(PY_FAIL); return m ? [[m[1], tidy(m[2] ?? '')]] : []; }));
+  return [...go, ...vitestErrors(lines), ...jestErrors(lines), ...py].map(([test, error]) => ({ test, error }));
 }

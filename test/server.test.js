@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { handler } from '../src/server.js';
 
-test('the local server only answers its own pages', async () => {
+test('the local server only answers its own pages', async (t) => {
   const seen = [];
   const server = createServer((q, s) => handle(q, s)).listen(0, '127.0.0.1');
+  t.after(() => server.close());
   await new Promise((r) => server.once('listening', r));
   const { port } = server.address();
   const handle = handler({ all: async () => ({ failures: [], causes: [] }), engine: 'test' }, port, async (_, link) => { seen.push(link); return { ok: true }; });
@@ -21,5 +22,4 @@ test('the local server only answers its own pages', async () => {
   assert.equal((await ask('/api/check', { method: 'POST', body: '{"link":"x"}', headers: { 'content-type': 'text/plain' } })).code, 405);
   assert.equal((await ask('/api/check', { method: 'POST', body: '{"link":"x"}', headers: { 'content-type': 'application/json' } })).code, 200);
   assert.deepEqual(seen, ['x']);
-  server.close();
 });

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { existsSync, readFileSync } from 'node:fs';
+import { keyOf } from './match.js';
 import { settings, Meko } from './meko.js';
 import { Ledger, pool, toRecord } from './ledger.js';
 import { checkRun, recordRerun, learn } from './check.js';
@@ -64,8 +65,9 @@ const commands = {
     console.log(`Read ${r.runs} runs, saved ${r.added} new failures and ${r.proven} new rerun results. ${r.unreadable} runs had no readable log.`);
   },
   async cause() {
-    const ledger = await open(); const have = new Set((await ledger.all()).causes.map((c) => c.rid.split('#').slice(1).join('#') + c.test));
-    const fresh = json(target).filter((c) => !have.has(c.pr + c.test));
+    const ledger = await open(); const id = (c) => `${c.key ?? keyOf(c)} ${c.pr ?? c.text}`;
+    const have = new Set((await ledger.all()).causes.map(id));
+    const fresh = json(target).filter((c) => !have.has(id(c)));
     await pool(fresh, 4, (c) => ledger.addCause(c));
     console.log(`Saved ${fresh.length} causes and shared them.`);
   },

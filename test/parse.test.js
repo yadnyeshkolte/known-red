@@ -33,6 +33,24 @@ test('vitest: colours are removed and line numbers leave the test name', () => {
   assert.deepEqual(r, [{ test: 'css.spec.ts > css modules > names', error: "TypeError: Cannot destructure property 'x' of 'undefined'" }]);
 });
 
+test('vitest: a test without an error does not take the next one\'s, but a shared error counts for both', () => {
+  const quiet = parseLog(log(' FAIL  a.spec.ts > quiet', '⎯⎯⎯[1/2]⎯', '', ' FAIL  a.spec.ts > loud', 'TypeError: x is undefined'));
+  assert.deepEqual(quiet.map((x) => x.error), ['', 'TypeError: x is undefined']);
+  const shared = parseLog(log(' FAIL  a.spec.ts > one', ' FAIL  a.spec.ts > two', 'TypeError: x is undefined'));
+  assert.deepEqual(shared.map((x) => x.error), ['TypeError: x is undefined', 'TypeError: x is undefined']);
+});
+
+test('vitest: a slash in a test name does not make it a parent', () => {
+  assert.equal(parseLog(log(' FAIL  a.spec.ts > get', 'Error: one', '', ' FAIL  a.spec.ts > get/all', 'Error: two')).length, 2);
+});
+
+test('jest: the file and each test under it', () => {
+  const r = parseLog(log('PASS src/ok.test.js', 'FAIL src/sum.test.js (5.2 s)', '  ● Console', '    console.log noise', '  ● sum › adds', '', '    expect(received).toBe(expected)', '', '    Expected: 3', '  ● subtracts', '', '    TypeError: minus is not a function', '', 'Tests:       2 failed, 1 passed'));
+  assert.deepEqual(r, [
+    { test: 'src/sum.test.js > sum › adds', error: 'expect(received).toBe(expected)' },
+    { test: 'src/sum.test.js > subtracts', error: 'TypeError: minus is not a function' }]);
+});
+
 test('the ##[error] mark GitHub adds is not part of the error', () => {
   assert.equal(parseLog(log(' FAIL  a.spec.ts > b', '##[error]TypeError: x is undefined'))[0].error, 'TypeError: x is undefined');
 });
