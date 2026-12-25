@@ -1,0 +1,103 @@
+// The rules. No network, no Node APIs: the dashboard runs this same file in the browser.
+
+const MAIN = new Set(['main', 'master']);
+const COMMON_PREFIX = /^(fix|fixes|bugfix|hotfix|feat|feature|chore|docs|test|tests|refactor|perf|renovate|dependabot|release|ci|build|style|revert|backport)$/i;
+
+/**
+ * Error text without the parts that change on every run: numbers, addresses, temp and home paths.
+ * A bare source location ("querier_test.go:4885:") is not an error, so it normalises to nothing.
+ * Logs are cut at a fixed length, so only the first words count: a longer port number must not move the cut.
+ */
+export function normalise(error) {
+  return String(error ?? '')
+    .replace(/[\w./\\-]+\.(?:go|[cm]?[jt]sx?|py|rs|java|rb):\d+(?::\d+)?:?/g, ' ')
+    .replace(/0x[0-9a-f]+|\d+|[a-z]:\\\S+|\/(?:tmp|private|var|users|home)\/\S+/gi, ' ')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}_]+/gu, ' ')
+    .trim()
+    .split(' ').slice(0, 24).join(' ');
+}
+
+/** Short id for "this test, failing this way, in this repo". Null when there is no error text to compare. */
+export function keyOf({ repo, test, error }) {
+  const e = normalise(error);
+  if (!repo || !test || !e) return null;
+  let h = 0xcbf29ce484222325n;
+  for (const b of new TextEncoder().encode(`${repo.toLowerCase()}\n${test}\n${e}`)) {
+    h = ((h ^ BigInt(b)) * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return 'kr' + h.toString(16).padStart(16, '0');
+}
+
+/** Drops a personal first part ("someone/topic" becomes "topic") and keeps usual ones such as "fix/". */
+export function cleanBranch(branch) {
+  const [first, ...rest] = String(branch ?? '').split('/');
+  return rest.length && !COMMON_PREFIX.test(first) ? rest.join('/') : String(branch ?? '');
+}
+
+export const isMain = (branch) => MAIN.has(branch);
+
+/** Same repo, same test, same normalised error. The key alone is never trusted. */
+export function sameFailure(a, b) {
+  const e = normalise(a.error);
+  return Boolean(e) && a.repo.toLowerCase() === b.repo.toLowerCase() && a.test === b.test && e === normalise(b.error);
+}
+
+export const VERDICTS = {
+  seen_before: {
+    title: 'Seen before on another branch',
+    advice: 'Rerun this commit once. If it goes red again, treat it as yours.',
+  },
+  main_broken: {
+    title: 'Main is failing the same way',
+    advice: 'Check main before you change your code. Once main is fixed, update your branch and run again.',
+  },
+  seen_unproven: {
+    title: 'Seen on other branches, never proven flaky',
+    advice: 'No rerun of the same commit has ever passed, so this could be a real break. Investigate it as yours.',
+  },
+  failed_again: {
+    title: 'Red again after a rerun',
+    advice: 'The rerun did not clear it. Treat it as yours.',
+  },
+  no_record: {
+    title: 'No earlier record',
+    advice: 'Nobody has recorded this exact failure. Treat it as yours.',
+  },
+};
+// From "most likely yours" to "least likely yours". A run is only as excusable as its worst test.
+const ORDER = ['failed_again', 'no_record', 'seen_unproven', 'main_broken', 'seen_before'];
+
+/**
+ * @param failure {repo,test,error,branch,sha,at,attempt}
+ * @param records earlier failures, each {repo,test,error,branch,sha,at,outcome}
+ */
+export function decide(failure, records) {
+  const all = records.filter((r) => sameFailure(failure, r));
+  const earlier = all
+    .filter((r) => r.at < failure.at && r.branch !== failure.branch && r.sha !== failure.sha)
+    .sort((a, b) => (a.at < b.at ? 1 : -1));
+  const done = (verdict, reason) => ({ verdict, reason, ...VERDICTS[verdict], earlier, ignored: records.length - all.length });
+
+  if ((failure.attempt ?? 1) > 1) return done('failed_again', `This is attempt ${failure.attempt} on the same commit and the test still fails.`);
+  if (!normalise(failure.error)) return done('no_record', 'The log has no error text for this test, so it cannot be matched exactly.');
+  if (!earlier.length) return done('no_record', 'No other branch has failed with this test and this error.');
+
+  const proofs = earlier.filter((r) => r.outcome === 'passed_on_rerun');
+  const lastProof = proofs[0]?.at ?? '';
+  const mainSince = new Set(earlier.filter((r) => isMain(r.branch) && r.outcome !== 'passed_on_rerun' && r.at > lastProof).map((r) => r.sha));
+  if (mainSince.size >= 2) return done('main_broken', `${mainSince.size} commits on main failed with this test and this error, and no later rerun has passed.`);
+
+  const branches = new Set(earlier.map((r) => r.branch)).size;
+  const where = `${branches} other ${branches === 1 ? 'branch' : 'branches'}`;
+  if (proofs.length) {
+    return done('seen_before', `The same test failed with the same error on ${where}. ${proofs.length === 1 ? 'Once' : `${proofs.length} times`}, a rerun of the same commit passed.`);
+  }
+  return done('seen_unproven', `The same test failed with the same error on ${where}, but no rerun of the same commit has passed.`);
+}
+
+/** One answer for a whole job or run. */
+export function worst(decisions) {
+  if (!decisions.length) return null;
+  return decisions.reduce((a, b) => (ORDER.indexOf(b.verdict) < ORDER.indexOf(a.verdict) ? b : a));
+}

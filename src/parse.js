@@ -1,0 +1,90 @@
+// Finds failed tests and their error in a CI log. Knows Go, Vitest and Jest, and pytest. Runs in the browser too.
+import { normalise } from './match.js';
+
+const GO_FAIL = /^\s*--- FAIL: (\S+)/;
+const GO_SUM = /^=== FAIL: \S+ (\S+)/; // gotestsum's summary
+const GO_MARK = /^\s*(?:=== (?:RUN|CONT|NAME|PAUSE|FAIL:)|--- (?:PASS|FAIL|SKIP):|(?:FAIL|ok|PASS)\b)/;
+const JS_FAIL = /^\s*FAIL\s+(\S.*? > .+?)\s*$/;
+const PY_FAIL = /^FAILED (\S+::\S+)(?: - (.+))?$/;
+const TELLS = /Error:|error|expected|want|got|panic|Timeout|timed out|_test\.go:\d+: \S/;
+const NOISE = /^(?:Error Trace:|Test:|=== |--- |⎯)/;
+const SKIP = new Set(['TestMain', 'Test', 'TestCRISuite']);
+
+export function clean(log) {
+  return String(log)
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '').replace(/^##\[error\]/, ''));
+}
+
+const tidy = (s) => s.replace(/\s+/g, ' ').trim().slice(0, 300);
+
+/** The first line that says what went wrong, plus the next one when it ends in a colon. */
+function firstError(lines) {
+  const l = lines.map((x) => x.trim()).filter((x) => x && !NOISE.test(x));
+  const i = l.findIndex((x) => TELLS.test(x) && normalise(x));
+  if (i < 0) return '';
+  return tidy(l[i].endsWith(':') && l[i + 1] ? `${l[i]} ${l[i + 1]}` : l[i]);
+}
+
+/** testify prints "Error: ..." then "Test: <name>", so the error belongs to the name that follows it. */
+function testifyErrors(lines) {
+  const out = new Map();
+  let start = -1;
+  lines.forEach((line, i) => {
+    if (/^\s*Error:\s/.test(line)) start = i;
+    const name = line.match(/^\s*Test:\s+(\S+)/)?.[1];
+    if (!name || start < 0) return;
+    const text = lines.slice(start, i).filter((l) => !/^\s*Error Trace:/.test(l)).slice(0, 4).join(' ').replace(/^\s*Error:/, '');
+    if (!out.has(name)) out.set(name, tidy(text));
+    start = -1;
+  });
+  return out;
+}
+
+/**
+ * Go prints a test's output before its "--- FAIL" line with -v, and after it without -v.
+ * Either way the output stops at the next marker, so text from another test is never used.
+ */
+function goErrors(lines) {
+  const testify = testifyErrors(lines);
+  const said = new Map(); // with -v: what each test printed, by the marker it was printed under
+  const failed = new Map();
+  let now = null;
+  lines.forEach((line, i) => {
+    const mark = line.match(/^\s*=== (?:RUN|CONT|NAME)\s+(\S+)/);
+    if (mark) now = mark[1];
+    else if (GO_MARK.test(line)) now = null;
+    else if (now) (said.get(now) ?? said.set(now, []).get(now)).push(line);
+
+    const name = line.match(GO_FAIL)?.[1] ?? line.match(GO_SUM)?.[1];
+    if (!name) return;
+    let end = i + 1;
+    while (end < lines.length && end < i + 40 && !GO_MARK.test(lines[end])) end++;
+    const after = firstError(lines.slice(i + 1, end));
+    if (!failed.get(name)) failed.set(name, after);
+  });
+  // With -v only the test's last words count: earlier lines are usually plain logging.
+  const last = (name) => firstError((said.get(name) ?? []).filter((l) => /_test\.go:\d+: \S/.test(l)).slice(-1));
+  for (const [name, after] of failed) failed.set(name, testify.get(name) || after || last(name));
+  return failed;
+}
+
+/** Line numbers move when a file is edited, so they are not part of a test's name. */
+const jsName = (n) => n.replace(/(\.[cm]?[jt]sx?):\d+(?::\d+)?/g, '$1').replace(/\s+/g, ' ');
+
+/** @returns {{test:string,error:string}[]} parent Go tests are dropped when a subtest failed. */
+export function parseLog(log) {
+  const lines = clean(log);
+  const found = goErrors(lines);
+  lines.forEach((line, i) => {
+    const js = line.match(JS_FAIL);
+    if (js && !found.get(jsName(js[1]))) found.set(jsName(js[1]), firstError(lines.slice(i + 1, i + 16).filter((l) => !JS_FAIL.test(l))));
+    const py = line.match(PY_FAIL);
+    if (py) found.set(py[1], tidy(py[2] ?? found.get(py[1]) ?? ''));
+  });
+  const names = [...found.keys()];
+  return names
+    .filter((n) => !SKIP.has(n) && !names.some((k) => k !== n && k.startsWith(n + '/')))
+    .map((test) => ({ test, error: found.get(test) }));
+}

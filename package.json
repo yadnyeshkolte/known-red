@@ -1,0 +1,16 @@
+{
+  "name": "known-red",
+  "version": "0.1.0",
+  "description": "Tells a coding agent whether a red CI check was already red somewhere else, with the evidence.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "bin": { "known-red": "src/cli.js" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/cli.js serve",
+    "test": "node --test test/*.test.js",
+    "eval": "node eval/run.js",
+    "mcp": "node src/cli.js mcp"
+  }
+}

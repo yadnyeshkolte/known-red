@@ -1,0 +1,178 @@
+// What Known Red keeps in Meko, all of it append-only:
+//   failure  one test that failed in one job
+//   outcome  what a rerun of the same commit did
+//   cause    why it fails and which pull request fixes it (promoted to the datapack's shared memory)
+// Promoting moves a memory: it leaves search and loses its metadata. So a cause carries its whole record in its text.
+// Every distinct failure has its own case in Meko: one conversation id for its records, one for the answers given about it.
+// Meko ranks by likeness, so in a busy repo the lookalikes push the exact matches out. Searching one case avoids that.
+import { createHash } from 'node:crypto';
+import { keyOf, sameFailure, cleanBranch } from './match.js';
+
+const AGENT = 'known_red:ci';
+const FIELDS = {
+  failure: ['kind', 'rid', 'key', 'repo', 'test', 'error', 'branch', 'sha', 'run', 'job', 'at', 'outcome'],
+  outcome: ['kind', 'rid', 'key', 'of', 'outcome', 'at'],
+  cause: ['kind', 'rid', 'key', 'repo', 'test', 'text', 'pr', 'at', 'merged'],
+};
+const HEX = [...'0123456789abcdef'];
+const readMeta = (m) => (typeof m === 'string' ? JSON.parse(m) : m ?? {});
+const pick = (o, names) => Object.fromEntries(names.filter((n) => o[n] !== undefined).map((n) => [n, o[n]]));
+const OUTCOME_TEXT = {
+  passed_on_rerun: 'A rerun of the same commit passed.',
+  failed_again: 'A rerun of the same commit failed again.',
+  none: 'No rerun recorded.',
+};
+
+export async function pool(items, size, fn) {
+  const out = []; let next = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); }
+  }));
+  return out;
+}
+
+export function toRecord(f) {
+  const r = { kind: 'failure', outcome: 'none', ...f, branch: cleanBranch(f.branch), key: keyOf(f) };
+  r.rid = `${r.repo}/${r.run}/${r.job}/${r.test}`;
+  return pick(r, FIELDS.failure);
+}
+
+export class Ledger {
+  constructor(meko, { name = 'ci-failures' } = {}) { this.meko = meko; this.name = name; this.read = new Map(); }
+
+  async open() {
+    const setup = await this.meko.call('conversation_create', { agent_id: AGENT, title: 'Known Red: open the ledger' });
+    const list = await this.meko.call('datapack_list', { conversation_id: setup.id });
+    const packs = Array.isArray(list) ? list : list.datapacks ?? [];
+    const found = packs.find((p) => (p.datapack_name ?? p.name) === this.name);
+    this.pack = found?.datapack_id ?? found?.id
+      ?? (await this.meko.call('datapack_create', { conversation_id: setup.id, name: this.name, description: 'CI failures, what their reruns did, and known causes' })).datapack_id;
+    this.conversation = (await this.meko.call('conversation_create', { datapack_id: this.pack, agent_id: AGENT, title: 'Known Red ledger' })).id;
+    return this;
+  }
+
+  ask(tool, args) {
+    return this.meko.call(tool, { conversation_id: this.conversation, datapack_id: this.pack, agent_id: AGENT, ...args });
+  }
+
+  /**
+   * A fixed conversation id for one distinct failure, so every agent that meets it opens the same case.
+   * Answers get their own: on Meko Cloud a conversation that memory_add started has no owner and takes no messages.
+   */
+  caseOf(key, part = 'records') { return createHash('sha256').update(`${this.pack} ${key}${part === 'records' ? '' : ` ${part}`}`).digest('hex').slice(0, 32); }
+
+  async write(record, text) {
+    const meta = pick(record, FIELDS[record.kind]);
+    const r = await this.ask('memory_add', { conversation_id: this.caseOf(record.key), text, metadata: this.meko.metaAsText ? JSON.stringify(meta) : meta });
+    return r.results?.[0]?.id;
+  }
+
+  addFailure(f) {
+    const r = toRecord(f);
+    if (!r.key) return null; // no error text: it could never be matched exactly
+    return this.write(r, `CI failure ${r.key}. ${r.repo} test ${r.test} failed with: ${r.error.slice(0, 200)}. Branch ${r.branch}, commit ${r.sha.slice(0, 9)}, ${r.at.slice(0, 10)}. ${OUTCOME_TEXT[r.outcome]}`);
+  }
+
+  addOutcome(failure, outcome, at = new Date().toISOString()) {
+    const r = toRecord(failure);
+    return this.write({ kind: 'outcome', rid: `${r.rid}#${outcome}`, key: r.key, of: r.rid, outcome, at },
+      `Rerun result for CI failure ${r.key}. ${r.repo} test ${r.test}. ${OUTCOME_TEXT[outcome]}`);
+  }
+
+  async addCause({ repo, test, error, text, pr, merged }) {
+    const key = keyOf({ repo, test, error });
+    if (!key) throw new Error('A cause needs the repo, the test and its error text.');
+    const at = new Date().toISOString();
+    const record = { kind: 'cause', rid: `${key}#${pr ?? at}`, key, repo, test, text, pr, merged, at };
+    const id = await this.write(record, `Known cause for CI failure ${key}. ${text}\nRecord: ${JSON.stringify(record)}`);
+    if (!id) throw new Error('Meko did not save the cause.');
+    await this.ask('memory_promote', { memory_ids: [id] });
+    this.shared = undefined;
+    return id;
+  }
+
+  /** The shared causes. Read once, because they change rarely. */
+  causes() {
+    this.shared ??= this.pages({ promoted: true }, 'promoted_memories').then((rows) => rows.flatMap((m) => {
+      const json = m.data?.match(/\nRecord: (\{.*\})\s*$/s)?.[1];
+      try { return json ? [pick(JSON.parse(json), FIELDS.cause)] : []; } catch { return []; }
+    }));
+    this.shared.catch(() => { this.shared = undefined; });
+    return this.shared;
+  }
+
+  async pages(args, field) {
+    const get = (page) => this.ask('memory_get_all', { ...args, ...(this.canPage && { page, page_size: 100 }) });
+    const first = await get(1);
+    const more = this.canPage ? await pool(Array.from({ length: Math.max(0, first.total_pages - 1) }, (_, i) => i + 2), 6, get) : [];
+    const rows = [first, ...more].flatMap((p) => p[field] ?? []);
+    if (rows.length < first.total) throw new Error(`Meko listed ${rows.length} of ${first.total} memories.`);
+    return rows;
+  }
+
+  /** Meko Cloud lists memories in pages. Meko on a computer lists only the newest 20. */
+  get canPage() { return this.meko.can('memory_get_all', 'page'); }
+
+  /** Looks in this failure's own case, then checks every record again. */
+  async find(failure, limit = 100) {
+    const key = keyOf(failure);
+    if (!key) return { failures: [], causes: [] };
+    const [{ results = [] }, causes] = await Promise.all([
+      this.ask('memory_search', { query: `CI failure ${key}. ${failure.repo} test ${failure.test}`.slice(0, 900), run_id: this.caseOf(key), limit }), this.causes(),
+    ]);
+    const all = results.map((r) => readMeta(r.metadata));
+    const exact = all.filter((m) => m.key === key && (m.kind !== 'failure' || sameFailure(failure, m)));
+    return { ...join(exact), causes: causes.filter((c) => c.key === key) };
+  }
+
+  /** Everything, for the dashboard. Only known fields are copied: Meko's own rows also carry the member's name and email. */
+  async all() {
+    const [rows, causes] = await Promise.all([this.canPage ? this.readPages() : this.readByKey(), this.causes()]);
+    return { failures: join(rows.flatMap((m) => (FIELDS[m.kind] ? [pick(m, FIELDS[m.kind])] : []))).failures, causes };
+  }
+
+  async readPages() {
+    const list = await this.pages({}, 'memories');
+    // Records never change once saved, so each one is read only once.
+    return pool(list, 8, async (m) => {
+      if (!this.read.has(m.id)) this.read.set(m.id, readMeta((await this.ask('memory_get_by_id', { memory_id: m.id })).metadata));
+      return this.read.get(m.id);
+    });
+  }
+
+  /** Keys are spread evenly, so asking for one first digit at a time gives small groups. A full group is split again. */
+  async readByKey() {
+    const MOST = 100;
+    const group = async (start) => {
+      const { results } = await this.ask('memory_search', { query: 'CI failure', limit: MOST, filters: JSON.stringify({ key: { contains: start } }) });
+      return results.length < MOST ? results : (await pool(HEX, 4, (d) => group(start + d))).flat();
+    };
+    const rows = (await pool(HEX, 4, (d) => group(`kr${d}`))).flat();
+    const { total } = await this.ask('memory_get_all', {});
+    if (rows.length < total) throw new Error(`Meko listed ${rows.length} of ${total} memories. Use a datapack that only Known Red writes to.`);
+    return rows.map((r) => readMeta(r.metadata));
+  }
+
+  /** Saves why an agent was told what it was told, next to earlier answers about the same failure. */
+  async trace(failure, decision, cause) {
+    const key = keyOf(failure);
+    const c = await this.meko.call('conversation_create', { datapack_id: this.pack, agent_id: AGENT, title: `${failure.repo} ${failure.test}`.slice(0, 180), ...(key && { session_id: this.caseOf(key, 'answers') }) });
+    await this.meko.call('conversation_add_message', {
+      conversation_id: c.id, datapack_id: this.pack, agent_id: AGENT,
+      input: `Is this failure mine? ${failure.repo}, ${failure.test}, branch ${cleanBranch(failure.branch)}, commit ${failure.sha.slice(0, 9)}: ${failure.error}`,
+      output: `${decision.title}. ${decision.advice}`,
+      reasoning: `${decision.reason}${cause ? ` Known cause: ${cause.text}` : ''}`,
+      plan: [decision.advice],
+    });
+    return c.id;
+  }
+}
+
+/** Applies outcome records to their failures and drops repeats of the same record. */
+export function join(rows) {
+  const by = (kind) => [...new Map(rows.filter((r) => r.kind === kind).map((r) => [r.rid, r])).values()];
+  const late = new Map(by('outcome').sort((a, b) => (a.at < b.at ? -1 : 1)).map((o) => [o.of, o.outcome]));
+  return {
+    failures: by('failure').map((f) => ({ ...f, outcome: late.get(f.rid) ?? f.outcome })),
+  };
+}

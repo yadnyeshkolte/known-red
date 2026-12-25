@@ -1,0 +1,58 @@
+import { decide, worst, cleanBranch, normalise, keyOf } from './match.js';
+import { readTarget, readRun, readRerun, recentRuns } from './github.js';
+import { pool, toRecord } from './ledger.js';
+
+const MOST = 25; // more failed tests than this in one run is a broken build, not a flake
+
+/** Checks one failure against the ledger and saves the reasoning. */
+export async function checkFailure(ledger, failure, { trace = true } = {}) {
+  const f = { ...failure, branch: cleanBranch(failure.branch) };
+  const found = await ledger.find(f);
+  const decision = decide(f, found.failures);
+  const cause = decision.verdict === 'no_record' ? undefined : found.causes.at(-1);
+  const conversation = trace ? await ledger.trace(f, decision, cause) : undefined;
+  return { failure: f, ...decision, cause, conversation, known: found.failures.map((r) => r.rid) };
+}
+
+/** Checks a whole GitHub run, then records its failures for the next agent. */
+export async function checkRun(ledger, target, runId, opts) {
+  const { repo, id } = readTarget(target, runId);
+  const { run, jobs, failures } = await readRun(repo, id);
+  const red = jobs.filter((j) => j.conclusion === 'failure').map((j) => j.name);
+  // The same failure in five jobs is one question, so it costs one search.
+  const distinct = [...Map.groupBy(failures, (f) => keyOf(f) ?? `${f.test} without error text`).values()];
+  const results = await pool(distinct.slice(0, MOST), 4, async (same) => ({ ...await checkFailure(ledger, same[0], opts), jobs: same.map((f) => f.job) }));
+  const known = new Set(results.flatMap((r) => r.known));
+  await pool(failures.filter((f) => !known.has(toRecord(f).rid)), 4, (f) => ledger.addFailure(f));
+  const unread = red.filter((name) => !failures.some((f) => f.job === name));
+  return { repo, id, url: run.html_url, branch: cleanBranch(run.head_branch), red, unread, results, notChecked: Math.max(0, distinct.length - MOST), answer: unread.length || distinct.length > MOST ? null : worst(results) };
+}
+
+/** After a rerun: writes down whether it passed, so the next agent has proof instead of a guess. */
+export async function recordRerun(ledger, target, runId) {
+  const { repo, id } = readTarget(target, runId);
+  const outcomes = (await readRerun(repo, id)).filter((f) => normalise(f.error));
+  return pool(outcomes, 4, async (f) => {
+    const known = (await ledger.find(f)).failures.find((r) => r.rid === toRecord(f).rid);
+    if (!known) await ledger.addFailure(f);
+    else if (known.outcome !== f.outcome) await ledger.addOutcome(f, f.outcome);
+    return { test: f.test, outcome: f.outcome, saved: known?.outcome !== f.outcome };
+  });
+}
+
+/** Learns from a repo's recent history. */
+export async function learn(ledger, repo, { days = 14, max = 60 } = {}) {
+  const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const runs = await recentRuns(repo, { since, max });
+  const have = new Set((await ledger.all()).failures.map((f) => f.rid));
+  const lists = await pool(runs, 6, async (r) => {
+    try {
+      if (r.conclusion === 'success') return await readRerun(repo, r.id);
+      const { failures, lost } = await readRun(repo, r.id);
+      return lost.length && !failures.length ? null : failures;
+    } catch { return null; }
+  });
+  const fresh = lists.flatMap((l) => l ?? []).filter((f) => normalise(f.error) && !have.has(toRecord(f).rid));
+  await pool(fresh, 6, (f) => ledger.addFailure(f));
+  return { runs: runs.length, unreadable: lists.filter((l) => !l).length, added: fresh.length };
+}
