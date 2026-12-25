@@ -59,7 +59,7 @@ Any MCP client works. The tools are `check_failed_run`, `check_failure`, `record
 
 | Part of Meko | What it holds |
 |---|---|
-| **Datapack** | One shared history that every agent on the project reads and writes |
+| **Datapack** | One shared history for all agents that use the same key |
 | **Memory** | One record per failed test, and one per rerun result |
 | **Shared memory** | Known causes with a link to the fix, promoted so that everyone in the datapack has them |
 | **Conversations and decision traces** | Every answer, with its reasoning and plan, filed under the failure it is about |
@@ -88,7 +88,7 @@ What this does not show:
 ## Limits
 
 - It reads Go, Vitest, Jest and pytest logs from GitHub Actions.
-- Numbers in an error are ignored, so "got 5, want 6" and "got 7, want 8" count as the same error.
+- "Same error" means the same first 24 words after removing numbers, file paths and line references. So "got 5, want 6" and "got 7, want 8" count as the same error.
 - Meko Cloud says a member's search covers only their own memories (we have not tested this with two members). Agents that share one key share everything. Teammates with separate keys share the causes, not yet the failure records.
 - Meko's free plan has a lifetime limit on searches. A check uses one search for each distinct failed test.
 

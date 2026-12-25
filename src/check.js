@@ -44,7 +44,6 @@ export async function recordRerun(ledger, target, runId) {
 export async function learn(ledger, repo, { days = 14, max = 60 } = {}) {
   const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
   const runs = await recentRuns(repo, { since, max });
-  const have = new Set((await ledger.all()).failures.map((f) => f.rid));
   const lists = await pool(runs, 6, async (r) => {
     try {
       if (r.conclusion === 'success') return await readRerun(repo, r.id);
@@ -52,7 +51,16 @@ export async function learn(ledger, repo, { days = 14, max = 60 } = {}) {
       return lost.length && !failures.length ? null : failures;
     } catch { return null; }
   });
-  const fresh = lists.flatMap((l) => l ?? []).filter((f) => normalise(f.error) && !have.has(toRecord(f).rid));
+  return { runs: runs.length, unreadable: lists.filter((l) => !l).length, ...await remember(ledger, lists.flatMap((l) => l ?? [])) };
+}
+
+/** Saves what is new: failures not seen yet, and rerun results for failures that were saved before their rerun. */
+export async function remember(ledger, failures) {
+  const have = new Map((await ledger.all()).failures.map((f) => [f.rid, f.outcome]));
+  const usable = failures.filter((f) => normalise(f.error));
+  const fresh = usable.filter((f) => !have.has(toRecord(f).rid));
+  const proven = usable.filter((f) => { const r = toRecord(f); return have.has(r.rid) && r.outcome !== 'none' && r.outcome !== have.get(r.rid); });
   await pool(fresh, 6, (f) => ledger.addFailure(f));
-  return { runs: runs.length, unreadable: lists.filter((l) => !l).length, added: fresh.length };
+  await pool(proven, 6, (f) => ledger.addOutcome(f, f.outcome));
+  return { added: fresh.length, proven: proven.length };
 }

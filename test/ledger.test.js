@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { Ledger, join } from '../src/ledger.js';
-import { checkFailure } from '../src/check.js';
+import { checkFailure, remember } from '../src/check.js';
 import { mcp } from '../src/mcp.js';
 
 /**
@@ -60,6 +60,14 @@ test('an exact match is found behind 200 lookalikes, and lookalikes are never us
   assert.equal((await checkFailure(ledger, mine)).verdict, 'seen_before');
 });
 
+test('a rerun result is kept for a failure that was saved before its rerun', async () => {
+  const ledger = await new Ledger(fakeMeko()).open();
+  assert.deepEqual(await remember(ledger, [f]), { added: 1, proven: 0 });
+  assert.deepEqual(await remember(ledger, [{ ...f, outcome: 'passed_on_rerun' }]), { added: 0, proven: 1 });
+  assert.deepEqual(await remember(ledger, [{ ...f, outcome: 'passed_on_rerun' }]), { added: 0, proven: 0 });
+  assert.equal((await checkFailure(ledger, mine)).verdict, 'seen_before');
+});
+
 test('answers about one failure land in one conversation', async () => {
   const meko = fakeMeko(); const ledger = await new Ledger(meko).open();
   await checkFailure(ledger, f); await checkFailure(ledger, mine); await checkFailure(ledger, { ...mine, test: 'TestB' });
@@ -87,6 +95,17 @@ for (const cloud of [true, false]) {
 test('a failure without an error is not stored', async () => {
   const meko = fakeMeko(); const ledger = await new Ledger(meko).open();
   assert.equal(await ledger.addFailure({ ...f, error: '' }), null); assert.equal(meko.rows.length, 0);
+});
+
+test('mcp: an agent that already reran is not told to rerun again', async () => {
+  const ledger = await new Ledger(fakeMeko()).open(); await ledger.addFailure({ ...f, outcome: 'passed_on_rerun' });
+  const ask = async (already_rerun) => {
+    const input = new PassThrough(); const output = new PassThrough(); let text = ''; output.on('data', (d) => { text += d; });
+    const done = mcp(async () => ledger, (r) => r.answer.verdict, { input, output });
+    input.end(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'check_failure', arguments: { repo: f.repo, test: f.test, error: f.error, branch: 'two', commit: 'bbbbbbbbbb', already_rerun } } })}\n`);
+    await done; return JSON.parse(text).result.content[0].text;
+  };
+  assert.equal(await ask(undefined), 'seen_before'); assert.equal(await ask(true), 'failed_again');
 });
 
 test('the newest rerun result wins', () => {

@@ -14,7 +14,7 @@ export const TOOLS = [
     description: 'The same check for one failed test, when there is no GitHub run link.',
     inputSchema: {
       type: 'object',
-      properties: { repo: str('owner/name'), test: str('Full test name as the log prints it'), error: str('The error line'), branch: str('Your branch'), commit: str('Full commit hash') },
+      properties: { repo: str('owner/name'), test: str('Full test name as the log prints it'), error: str('The error line'), branch: str('Your branch'), commit: str('Full commit hash'), already_rerun: { type: 'boolean', description: 'True if this commit was already rerun and failed again' } },
       required: ['repo', 'test', 'error', 'branch', 'commit'],
     },
   },
@@ -40,7 +40,7 @@ export async function mcp(open, report, { input = process.stdin, output = proces
   const run = {
     check_failed_run: async (a) => report(await checkRun(await get(), a.run_url)),
     check_failure: async (a) => {
-      const r = await checkFailure(await get(), { repo: a.repo, test: a.test, error: a.error, branch: a.branch, sha: a.commit, at: new Date().toISOString() });
+      const r = await checkFailure(await get(), { repo: a.repo, test: a.test, error: a.error, branch: a.branch, sha: a.commit, attempt: a.already_rerun === true ? 2 : 1, at: new Date().toISOString() });
       return report({ results: [r], unread: [], red: ['this test'], answer: r });
     },
     record_rerun: async (a) => {
