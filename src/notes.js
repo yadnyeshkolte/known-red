@@ -40,7 +40,8 @@ export async function saveNote(ledger, cause, { every = 3000, tries = 15 } = {})
  */
 export async function similarFixes(ledger, failure) {
   const r = await ledger.ask('context_search', { query: question(failure), force_source: 'knowledge_base', limit: 5 });
-  const notes = (r.results?.knowledge_base ?? []).map((n) => String(n.chunk_text ?? '').trim()).filter(Boolean);
+  // Meko on a computer also returns the shared causes here, as raw records. Each one has a note that says the same.
+  const notes = (r.results?.knowledge_base ?? []).map((n) => String(n.chunk_text ?? '').trim()).filter((t) => t && !/^Record: \{/m.test(t));
   return { quality: r.match_quality ?? 'unknown', notes: r.match_quality === 'low' ? [] : notes.slice(0, 3) };
 }
 

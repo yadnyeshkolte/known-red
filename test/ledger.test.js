@@ -38,7 +38,7 @@ function fakeMeko({ cloud = true } = {}) {
       const hits = (q) => [...docs.values()].filter((d) => d.startsWith(`# ${q}`)).map((d) => ({ chunk_text: d }));
       if (tool === 'knowledgebase_upload_document') return { key: a.content_hash, already_uploaded: docs.has(a.content_hash) };
       if (tool === 'knowledgebase_document_status') return { state: 'completed' };
-      if (tool === 'context_search') { const found = hits(a.query); if (!found.length) weak.push({ id: `w${++n}`, query: a.query }); return { results: { knowledge_base: found }, match_quality: found.length ? 'high' : 'low' }; }
+      if (tool === 'context_search') { const found = [...hits(a.query), ...(cloud ? [] : shared.map((s) => ({ chunk_text: s.data })))]; if (!found.length) weak.push({ id: `w${++n}`, query: a.query }); return { results: { knowledge_base: found }, match_quality: found.length ? 'high' : 'low' }; }
       if (tool === 'selflearning_query_log') { assert.ok(!('agent_id' in a), 'Meko Cloud refuses arguments it does not know'); return { rows: weak, has_more: false }; }
       if (tool === 'selflearning_verify') return { before: { band: 'low' }, after: { band: hits(weak.find((w) => w.id === a.log_id).query).length ? 'high' : 'low' } };
       if (tool === 'conversation_add_message') { assert.ok(!filed.has(a.conversation_id), 'Meko Cloud refuses messages in a conversation that memory_add started'); turns.push(a); return {}; }
@@ -208,4 +208,11 @@ test('a long error keeps its match after approval, and 60 finished reviews do no
   await ledger.propose({ ...long, text: 'It reads the clock twice.' });
   await ledger.review((await ledger.proposals())[0], true);
   assert.equal((await ledger.find(long)).causes.length, 1);
+});
+
+test('similar fixes never show a raw record', async () => {
+  const ledger = await new Ledger(fakeMeko({ cloud: false })).open(); const cause = { ...f, text: 'It reads the clock twice.' };
+  await saveNote(ledger, cause, { every: 1 }); await ledger.addCause(cause);
+  const { notes } = await similarFixes(ledger, f);
+  assert.equal(notes.length, 1); assert.doesNotMatch(notes[0], /Record: /);
 });

@@ -26,7 +26,7 @@ export const TOOLS = [
   },
   {
     name: 'find_similar_fixes',
-    description: 'Use this while you investigate a failure. Finds notes on how other failures that look alike were fixed. These are ideas to check in the code, not proof that yours has the same cause.',
+    description: 'Use this while you investigate a failure whose cause check_failed_run or check_failure did not give you. Finds notes on how other failures that look alike were fixed. These are ideas to check in the code, not proof that yours has the same cause.',
     inputSchema: { type: 'object', properties: { test: str('Full test name'), error: str('The error line') }, required: ['test', 'error'] },
   },
   {
