@@ -4,18 +4,22 @@ import { PassThrough } from 'node:stream';
 import { Ledger, join } from '../src/ledger.js';
 import { checkFailure, remember } from '../src/check.js';
 import { mcp } from '../src/mcp.js';
+import { report } from '../src/report.js';
+import { saveNote, similarFixes, gaps, replayGaps, question } from '../src/notes.js';
 
 /**
  * Stands in for Meko and copies what the real one was seen to do: search is loose, rows carry the member's email,
  * and promoting moves a memory out of search, gives it a new id and drops its metadata.
  */
 function fakeMeko({ cloud = true } = {}) {
+  const docs = new Map(); const weak = [];
   let rows = []; const shared = []; const turns = []; const filed = new Set(); let n = 0;
   const page = (list, field, a) => {
     const size = cloud ? Math.min(a.page_size ?? 20, 2) : 20; const at = cloud ? ((a.page ?? 1) - 1) * size : 0;
     return { total: list.length, total_pages: Math.ceil(list.length / size), [field]: list.slice(at, at + size) };
   };
   return {
+    docs, async upload(slot, bytes) { docs.set(slot.key, String(bytes)); },
     shared, turns, get rows() { return rows; }, metaAsText: cloud, can: () => cloud,
     async call(tool, a) {
       if (tool === 'conversation_create') { assert.ok(!('conversation_id' in a), 'Meko Cloud refuses arguments it does not know'); return { id: a.session_id ?? `c${++n}` }; }
@@ -29,8 +33,14 @@ function fakeMeko({ cloud = true } = {}) {
         const row = rows.find((r) => r.id === a.memory_ids[0]); rows = rows.filter((r) => r !== row);
         shared.push({ id: `k${++n}`, data: row.memory, promoted_by_email: 'someone@example.com' }); return {};
       }
-      if (tool === 'memory_get_all') return a.promoted ? page(shared, 'promoted_memories', a) : page(rows, 'memories', a);
+      if (tool === 'memory_get_all') return a.promoted ? page(shared, 'promoted_memories', a) : page(rows, 'memories', a); // run_id is ignored here, as in the real one
       if (tool === 'memory_get_by_id') return rows.find((r) => r.id === a.memory_id);
+      const hits = (q) => [...docs.values()].filter((d) => d.startsWith(`# ${q}`)).map((d) => ({ chunk_text: d }));
+      if (tool === 'knowledgebase_upload_document') return { key: a.content_hash, already_uploaded: docs.has(a.content_hash) };
+      if (tool === 'knowledgebase_document_status') return { state: 'completed' };
+      if (tool === 'context_search') { const found = hits(a.query); if (!found.length) weak.push({ id: `w${++n}`, query: a.query }); return { results: { knowledge_base: found }, match_quality: found.length ? 'high' : 'low' }; }
+      if (tool === 'selflearning_query_log') { assert.ok(!('agent_id' in a), 'Meko Cloud refuses arguments it does not know'); return { rows: weak, has_more: false }; }
+      if (tool === 'selflearning_verify') return { before: { band: 'low' }, after: { band: hits(weak.find((w) => w.id === a.log_id).query).length ? 'high' : 'low' } };
       if (tool === 'conversation_add_message') { assert.ok(!filed.has(a.conversation_id), 'Meko Cloud refuses messages in a conversation that memory_add started'); turns.push(a); return {}; }
       throw new Error(`unexpected ${tool}`);
     },
@@ -123,7 +133,57 @@ test('mcp: lists tools without a key and reports errors as tool results', async 
   send({ id: 3, method: 'tools/call', params: { name: 'check_failure', arguments: {} } });
   input.end(); await done;
   const by = Object.fromEntries(text.trim().split('\n').map((l) => JSON.parse(l)).map((m) => [m.id, m.result]));
-  assert.equal(by[1].tools.length, 4);
+  assert.equal(by[1].tools.length, 5);
+  assert.ok(!by[1].tools.some((t) => /approve|review/.test(t.name)), 'an agent cannot approve its own finding');
   assert.ok(by[2].isError && by[2].content[0].text.includes('MEKO_API_KEY'));
   assert.match(by[3].content[0].text, /Missing: repo/);
+});
+
+/** One agent session over MCP: says who it is, calls the tools in order and returns their texts. */
+async function agent(ledger, name, ...calls) {
+  const texts = [];
+  for (const [tool, args] of calls) {
+    const input = new PassThrough(); const output = new PassThrough(); let text = ''; output.on('data', (d) => { text += d; });
+    const done = mcp(async () => ledger, report, { input, output });
+    input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name } } })}\n`);
+    input.end(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool, arguments: args } })}\n`);
+    await done; texts.push(text.trim().split('\n').map((l) => JSON.parse(l)).find((m) => m.id === 2).result.content[0].text);
+  }
+  return texts;
+}
+const asked = { repo: f.repo, test: f.test, error: f.error, branch: 'two', commit: 'bbbbbbbbbb' };
+const found = { repo: f.repo, test: f.test, error: f.error, cause: 'It reads the clock twice.', pull_request: 'https://github.com/o/r/pull/9' };
+
+test('what one agent finds reaches another agent only after a person approves it', async () => {
+  const ledger = await new Ledger(fakeMeko()).open(); await ledger.addFailure({ ...f, outcome: 'passed_on_rerun' });
+  assert.match((await agent(ledger, 'claude-code', ['record_cause', found]))[0], /once a person approves/);
+  assert.doesNotMatch((await agent(ledger, 'codex', ['check_failure', asked]))[0], /clock/);
+  const [p] = await ledger.proposals();
+  assert.equal(p.by, 'claude-code');
+  await ledger.review(p, true);
+  assert.match((await agent(ledger, 'codex', ['check_failure', asked]))[0], /Known cause: It reads the clock twice.*Found by claude-code, approved by a person/);
+  assert.equal((await ledger.proposals()).length, 0);
+});
+
+test('a rejected cause is never shown and leaves the list', async () => {
+  const meko = fakeMeko(); const ledger = await new Ledger(meko).open(); await ledger.addFailure({ ...f, outcome: 'passed_on_rerun' });
+  await agent(ledger, 'claude-code', ['record_cause', found]);
+  await ledger.review((await ledger.proposals())[0], false);
+  assert.equal((await ledger.proposals()).length, 0); assert.equal(meko.shared.length, 0);
+  assert.doesNotMatch((await agent(ledger, 'codex', ['check_failure', asked]))[0], /clock/);
+});
+
+test('a search that found nothing is run again after the missing note is saved', async () => {
+  const meko = fakeMeko(); const ledger = await new Ledger(meko).open(); const cause = { ...f, text: 'It reads the clock twice.' };
+  assert.deepEqual((await similarFixes(ledger, f)).notes, []);
+  assert.deepEqual((await gaps(ledger)).map((g) => g.query), [question(f)]);
+  assert.equal(await saveNote(ledger, cause, { every: 1 }), 'saved');
+  assert.equal(await saveNote(ledger, cause, { every: 1 }), 'already there');
+  assert.deepEqual(await replayGaps(ledger, cause), [{ query: question(f), before: 'low', after: 'high' }]);
+  assert.match((await agent(ledger, 'codex', ['find_similar_fixes', { test: f.test, error: f.error }]))[0], /do not show that yours has the same cause[^]*clock twice/);
+});
+
+test('a proposal needs a real pull request link', async () => {
+  const ledger = await new Ledger(fakeMeko()).open();
+  await assert.rejects(ledger.propose({ ...f, text: 'x', pr: 'javascript:alert(1)' }), /github.com/);
 });

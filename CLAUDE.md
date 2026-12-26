@@ -11,6 +11,8 @@ Tells a coding agent whether a red CI check already failed the same way on anoth
   - If any failed job cannot be read, the run counts as yours.
 - Each distinct failure has its own Meko conversation ids (`caseOf`), one for records and one for answers. A search over the whole datapack loses exact matches behind lookalikes.
 - Failure and rerun records are only added, never changed.
+- A cause that an agent found is a proposal until a person approves it. Never add an approve tool to `src/mcp.js`, and never show a proposal in an answer.
+- Notes on similar failures stay out of `check_failed_run` and `check_failure`: lookalikes misled agents in our tests.
 - Meko's list calls return the member's name and email. Copy only the fields listed in `FIELDS` (`src/ledger.js`).
 - Meko Cloud and Meko on a computer differ (metadata type, paging, unknown arguments). The comments in `src/ledger.js` say how. `test/ledger.test.js` has a fake Meko that copies this.
 - Free Meko Cloud has a lifetime limit on searches. Develop with `--local`.

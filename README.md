@@ -47,6 +47,7 @@ Use it on your own repo:
 node src/cli.js learn owner/repo             # read recent failures
 node src/cli.js check <link to a failed run> # ask, and save the reasoning
 node src/cli.js rerun <link to the same run> # after a rerun, save what happened
+node src/cli.js review                       # approve or reject the causes that agents found
 ```
 
 ### Connect a coding agent
@@ -55,7 +56,9 @@ node src/cli.js rerun <link to the same run> # after a rerun, save what happened
 claude mcp add known-red -- node /full/path/to/known-red/src/cli.js mcp
 ```
 
-Any MCP client works. The tools are `check_failed_run`, `check_failure`, `record_rerun` and `record_cause`.
+Any MCP client works. The tools are `check_failed_run`, `check_failure`, `record_rerun`, `find_similar_fixes` and `record_cause`.
+
+An agent cannot approve its own finding. `record_cause` only saves a proposal. A person approves it with `node src/cli.js review`, which refuses to run without a terminal. That stops mistakes, not an agent that has a terminal of its own and sets out to get around it.
 
 ## How it uses Meko
 
@@ -63,7 +66,9 @@ Any MCP client works. The tools are `check_failed_run`, `check_failure`, `record
 |---|---|
 | **Datapack** | One shared history for all agents that use the same key |
 | **Memory** | One record per failed test, and one per rerun result |
-| **Shared memory** | Known causes with a link to the fix, promoted so that everyone in the datapack has them |
+| **Shared memory** | Approved causes with a link to the fix, and which agent found them, promoted so that everyone in the datapack has them |
+| **Knowledge base** | One short note for each approved cause. An agent that is investigating can look for fixes to similar failures. They are shown as ideas, never as a match |
+| **Self-learning** (Meko Cloud) | Every search for a fix note is scored. `gaps` lists the ones that found little. After a cause is approved, Meko runs the same search again and shows the match before and after |
 | **Conversations and decision traces** | Every answer, with its reasoning and plan, filed under the failure it is about |
 
 Each distinct failure gets its own fixed conversation id. Meko's search ranks by likeness, and in a busy repo the lookalikes push the exact matches out: in our first version, 50 results held none of 20 matching records. Searching inside one case returned every record for all 40 failures we tried on Meko Cloud and all 109 on a local Meko. The code then checks each record again before it uses it.
@@ -86,6 +91,7 @@ What this does not show:
 - This is not a blind test. The log reader was corrected while looking at these same failures, which moved the result from 15 to 16.
 - The replay treats a rerun result as known from the moment its run started. In real use it is known a little later.
 - We have not measured whether agents using this version write fewer wrong fixes.
+- A fix note starts with the failure's own test name and error, so finding it again for the same failure is expected. Whether notes help with a different failure is not measured.
 
 ### Does it help an agent?
 
@@ -122,6 +128,7 @@ One real failure was left out before the run, because main itself was broken at 
 - `src/match.js`: the rules. The dashboard runs this same file in the browser.
 - `src/parse.js`: finds failed tests and their error in a log.
 - `src/ledger.js`: what is stored in Meko, and how it is read back.
+- `src/notes.js`: fix notes, similar fixes, and running weak searches again.
 - `src/check.js`, `src/github.js`: check a run, record a rerun, learn from a repo.
 - `src/report.js`: the text an agent receives. The dashboard shows this same text.
 - `src/cli.js`, `src/mcp.js`, `src/server.js`, `web/`: the three ways to use it.

@@ -1,6 +1,7 @@
 // MCP server over stdin/stdout, so Claude Code, Cursor or Codex can ask before they "fix" anything.
 import { createInterface } from 'node:readline';
 import { checkRun, checkFailure, recordRerun } from './check.js';
+import { similarFixes } from './notes.js';
 
 const str = (description) => ({ type: 'string', description });
 export const TOOLS = [
@@ -24,8 +25,13 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { run_url: str('Link to the run that was rerun') }, required: ['run_url'] },
   },
   {
+    name: 'find_similar_fixes',
+    description: 'Use this while you investigate a failure. Finds notes on how other failures that look alike were fixed. These are ideas to check in the code, not proof that yours has the same cause.',
+    inputSchema: { type: 'object', properties: { test: str('Full test name'), error: str('The error line') }, required: ['test', 'error'] },
+  },
+  {
     name: 'record_cause',
-    description: 'Save why a test fails now and then, and the pull request that fixes it. Only for a cause you have confirmed.',
+    description: 'Save why a test fails now and then, and the pull request that fixes it. Only for a cause you have confirmed. A person has to approve it before other agents see it.',
     inputSchema: {
       type: 'object',
       properties: { repo: str('owner/name'), test: str('Full test name'), error: str('The error line'), cause: str('One or two plain sentences'), pull_request: str('Link to the fix') },
@@ -36,7 +42,8 @@ export const TOOLS = [
 
 export async function mcp(open, report, { input = process.stdin, output = process.stdout } = {}) {
   let ledger; // opened on first use, so listing the tools works without a key
-  const get = () => (ledger ??= open().catch((e) => { ledger = undefined; throw e; }));
+  let client; // the name the agent's program gives for itself
+  const get = () => (ledger ??= open().then((l) => { l.by = client; return l; }, (e) => { ledger = undefined; throw e; }));
   const run = {
     check_failed_run: async (a) => report(await checkRun(await get(), a.run_url)),
     check_failure: async (a) => {
@@ -47,9 +54,18 @@ export async function mcp(open, report, { input = process.stdin, output = proces
       const r = await recordRerun(await get(), a.run_url);
       return r.length ? r.map((x) => `${x.test}: ${x.outcome.replaceAll('_', ' ')}`).join('\n') : 'No finished rerun with a clear result yet.';
     },
-    record_cause: async (a) => { await (await get()).addCause({ repo: a.repo, test: a.test, error: a.error, text: a.cause, pr: a.pull_request }); return 'Saved and shared.'; },
+    find_similar_fixes: async (a) => {
+      const r = await similarFixes(await get(), a);
+      if (!r.notes.length) return 'No fix note is close to this failure. If you find the cause, save it with record_cause.';
+      return ['Notes on other failures that look alike. They do not show that yours has the same cause, so check the code.', ...r.notes].join('\n\n');
+    },
+    record_cause: async (a) => {
+      const id = await (await get()).propose({ repo: a.repo, test: a.test, error: a.error, text: a.cause, pr: a.pull_request });
+      return `Saved as proposal ${id}. Other agents see it once a person approves it.`;
+    },
   };
   const answer = async ({ method, params }) => {
+    if (method === 'initialize') client = String(params?.clientInfo?.name ?? '').replace(/[^\w. -]/g, '').slice(0, 40) || undefined;
     if (method === 'initialize') return { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'known-red', version: '0.1.0' } };
     if (method === 'ping') return {};
     if (method === 'tools/list') return { tools: TOOLS };

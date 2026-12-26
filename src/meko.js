@@ -58,6 +58,15 @@ export class Meko {
     return msg.result;
   }
 
+  /** Sends a file to the address Meko gave out for it. The key is never sent there. */
+  async upload({ url, fields }, bytes) {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    form.append('file', new Blob([bytes], { type: 'text/markdown' }), 'note.md');
+    const res = await this.fetch(url, { method: 'POST', body: form, signal: AbortSignal.timeout(45_000) });
+    if (!res.ok) throw new Error(`The file store answered ${res.status}.`);
+  }
+
   can(tool, argument) { return Boolean(this.tools.get(tool)?.inputSchema?.properties?.[argument]); }
 
   async call(name, args) {

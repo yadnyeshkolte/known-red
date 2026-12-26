@@ -1,18 +1,22 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { existsSync, readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
 import { keyOf } from './match.js';
 import { settings, Meko } from './meko.js';
 import { Ledger, pool, toRecord } from './ledger.js';
 import { checkRun, recordRerun, learn } from './check.js';
 import { report } from './report.js';
+import { saveNote, replayGaps, gaps } from './notes.js';
 
 const HELP = `known-red: was this CI failure already red somewhere else?
 
   known-red check <run link>            check a failed GitHub Actions run and save the reasoning
   known-red rerun <run link>            after a rerun, record whether it passed
   known-red learn <owner/repo>          read a repo's recent failures (--days 14, --max 60)
-  known-red cause <file.json>           save known causes and their fixes
+  known-red review                      approve or reject the causes that agents have found
+  known-red gaps                        searches that found no fix note (Meko Cloud only)
+  known-red cause <file.json>           save causes that a person has already checked
   known-red import <file.json>          load failures saved earlier
   known-red serve                       open the dashboard on this computer (--port 4310)
   known-red build                       write a read-only copy of the dashboard to dist/
@@ -32,6 +36,7 @@ const { values: opt, positionals: [command, target, extra] } = parseArgs({
 const env = new URL('../.env', import.meta.url);
 if (existsSync(env)) process.loadEnvFile(env);
 const say = (...a) => console.error(...a);
+const plain = (s) => String(s).replace(/[\x00-\x1f\x7f-\x9f]+/g, ' '); // text from logs must not control the terminal
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
 async function open() {
@@ -57,7 +62,33 @@ const commands = {
     const have = new Set((await ledger.all()).causes.map(id));
     const fresh = json(target).filter((c) => !have.has(id(c)));
     await pool(fresh, 4, (c) => ledger.addCause(c));
-    console.log(`Saved ${fresh.length} causes and shared them.`);
+    const notes = await pool(json(target), 3, (c) => saveNote(ledger, c));
+    console.log(`Saved ${fresh.length} causes and shared them. ${notes.filter((n) => n !== 'already there').length} new fix notes.`);
+  },
+  async review() {
+    if (!process.stdin.isTTY) throw new Error('Approving needs a person at a terminal.');
+    const ledger = await open(); const list = await ledger.proposals();
+    if (!list.length) return console.log('Nothing is waiting for approval.');
+    const ask = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      for (const p of list) {
+        console.log(`\n${p.repo}  ${plain(p.test)}\n  Error: ${plain(p.error)}\n  Cause: ${plain(p.text)}\n  Fix:   ${p.pr ?? 'no pull request given'}\n  Found by ${p.by ?? 'an unnamed agent'} on ${p.at.slice(0, 10)}`);
+        const a = (await ask.question('Share this with every agent? yes, no, or Enter to decide later: ')).trim().toLowerCase();
+        if (a !== 'yes' && a !== 'no') continue;
+        await ledger.review(p, a === 'yes');
+        if (a === 'no') { console.log('Rejected. No agent will see it.'); continue; }
+        console.log('Shared. Saving the fix note...');
+        try {
+          console.log(`Fix note: ${await saveNote(ledger, p)}.`);
+          for (const g of await replayGaps(ledger, p)) console.log(`Meko ran an earlier weak search again. Match before: ${g.before}, now: ${g.after}.`);
+        } catch (e) { console.log(`The cause is shared, but the fix note is not finished: ${e.message}`); }
+      }
+    } finally { ask.close(); }
+  },
+  async gaps() {
+    const list = await gaps(await open());
+    if (!list.length) console.log('No weak searches in the last 30 days.');
+    for (const g of list) console.log(`${g.times}x  ${plain(g.query)}`);
   },
   async import() {
     const ledger = await open(); const have = new Set((await ledger.all()).failures.map((f) => f.rid));
