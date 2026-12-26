@@ -9,7 +9,7 @@ export async function checkFailure(ledger, failure, { trace = true } = {}) {
   const f = { ...failure, branch: cleanBranch(failure.branch) };
   const found = await ledger.find(f);
   const decision = decide(f, found.failures);
-  const cause = decision.verdict === 'no_record' ? undefined : found.causes.at(-1);
+  const cause = found.causes.at(-1); // same repo, test and error, and approved: worth showing whatever the verdict
   const conversation = trace ? await ledger.trace(f, decision, cause) : undefined;
   return { failure: f, ...decision, cause, conversation, known: found.failures.map((r) => r.rid) };
 }

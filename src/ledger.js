@@ -158,7 +158,7 @@ export class Ledger {
     ]);
     const all = results.map((r) => readMeta(r.metadata));
     const exact = all.filter((m) => m.key === key && (m.kind !== 'failure' || sameFailure(failure, m)));
-    return { ...join(exact), causes: causes.filter((c) => c.key === key) };
+    return { ...join(exact), causes: causes.filter((c) => c.key === key).sort((a, b) => (a.at < b.at ? -1 : 1)) }; // newest last
   }
 
   /** Everything, for the dashboard. Only known fields are copied: Meko's own rows also carry the member's name and email. */
@@ -205,7 +205,7 @@ export class Ledger {
       conversation_id: c.id, datapack_id: this.pack, agent_id: AGENT,
       input: `Is this failure mine? ${failure.repo}, ${failure.test}, branch ${cleanBranch(failure.branch)}, commit ${failure.sha.slice(0, 9)}: ${failure.error}`,
       output: `${decision.title}. ${decision.advice}`,
-      reasoning: `${decision.reason}${cause ? ` Known cause: ${cause.text}` : ''}`,
+      reasoning: `${decision.reason}${cause ? ` Known cause reused: ${cause.text}${cause.pr ? ` (${cause.pr})` : ''}${cause.by ? ` Found by ${cause.by}.` : ''}` : ''}${this.by ? ` Asked by ${this.by}.` : ''}`,
       plan: [decision.advice],
     });
     return c.id;

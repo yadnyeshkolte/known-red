@@ -58,7 +58,7 @@ claude mcp add known-red -- node /full/path/to/known-red/src/cli.js mcp
 
 Any MCP client works. The tools are `check_failed_run`, `check_failure`, `record_rerun`, `find_similar_fixes` and `record_cause`.
 
-An agent cannot approve its own finding. `record_cause` only saves a proposal. A person approves it with `node src/cli.js review`, which refuses to run without a terminal. That stops mistakes, not an agent that has a terminal of its own and sets out to get around it.
+The agent tools cannot approve a finding. `record_cause` only saves a proposal. A person approves it with `node src/cli.js review`, which refuses to run without a terminal. That stops mistakes, not an agent that has a terminal of its own and sets out to get around it.
 
 ## How it uses Meko
 

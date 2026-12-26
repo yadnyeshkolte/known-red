@@ -59,7 +59,7 @@ test('unproven, then proven by a rerun, then explained by a cause', async () => 
   assert.equal(r.verdict, 'seen_before');
   assert.equal(r.cause.text, 'It reads the clock twice.');
   assert.equal(meko.shared.length, 1, 'a confirmed cause is shared');
-  assert.match(meko.turns.at(-1).reasoning, /rerun of the same commit passed.*Known cause/);
+  assert.match(meko.turns.at(-1).reasoning, /rerun of the same commit passed.*Known cause reused: It reads the clock twice. \(https/);
 });
 
 test('an exact match is found behind 200 lookalikes, and lookalikes are never used', async () => {
@@ -180,10 +180,24 @@ test('a search that found nothing is run again after the missing note is saved',
   assert.equal(await saveNote(ledger, cause, { every: 1 }), 'saved');
   assert.equal(await saveNote(ledger, cause, { every: 1 }), 'already there');
   assert.deepEqual(await replayGaps(ledger, cause), [{ query: question(f), before: 'low', after: 'high' }]);
+  const line = (n) => ({ ...f, test: 'TestLine', error: `a_test.go:${n}: got ${n}, want 6` });
+  await similarFixes(ledger, line(367));
+  assert.equal((await replayGaps(ledger, line(376))).length, 1, 'another line number is still the same failure');
   assert.match((await agent(ledger, 'codex', ['find_similar_fixes', { test: f.test, error: f.error }]))[0], /do not show that yours has the same cause[^]*clock twice/);
 });
 
 test('a proposal needs a real pull request link', async () => {
   const ledger = await new Ledger(fakeMeko()).open();
   await assert.rejects(ledger.propose({ ...f, text: 'x', pr: 'javascript:alert(1)' }), /github.com/);
+});
+
+test('an approved cause reaches the next agent even when no failure was saved', async () => {
+  const meko = fakeMeko(); const ledger = await new Ledger(meko).open();
+  await agent(ledger, 'claude-code', ['record_cause', found]);
+  await ledger.review((await ledger.proposals())[0], true);
+  const [text] = await agent(ledger, 'codex', ['check_failure', asked]);
+  assert.match(text, /No earlier record[^]*Known cause: It reads the clock twice[^]*proves nothing either way/);
+  await new Promise((r) => setTimeout(r, 5)); await ledger.addCause({ ...f, text: 'Newer finding.' }); meko.shared.reverse(); ledger.shared = undefined; // newest first now
+  assert.match((await agent(ledger, 'codex', ['check_failure', asked]))[0], /Newer finding/, 'the newest cause wins, in any list order');
+  assert.match(meko.turns.at(-2).reasoning, /Known cause reused.*pull\/9.*Found by claude-code.*Asked by codex/);
 });

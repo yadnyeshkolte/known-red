@@ -1,6 +1,7 @@
 // Fix notes in Meko's knowledge base, and the loop that improves them:
 // an agent's search finds nothing, a person approves the cause that was missing, and Meko runs the same search again.
 import { createHash } from 'node:crypto';
+import { normalise } from './match.js';
 import { pool } from './ledger.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -53,9 +54,10 @@ export async function gaps(ledger) {
   return [...Map.groupBy(rows, (r) => r.query).values()].map((same) => ({ id: same[0].id, query: same[0].query, times: same.length }));
 }
 
-/** Runs the searches again that asked for exactly this failure. Returns Meko's own before and after. */
+/** Runs the searches again that asked for this same failure: line numbers and ports may differ, as everywhere else. Returns Meko's own before and after. */
 export async function replayGaps(ledger, cause) {
-  const mine = (await gaps(ledger)).filter((g) => g.query === question(cause));
+  const same = normalise(question(cause));
+  const mine = (await gaps(ledger)).filter((g) => normalise(g.query) === same);
   return pool(mine, 2, async (g) => {
     const r = await ledger.askPlain('selflearning_verify', { log_id: g.id });
     return { query: g.query, before: r.before?.band, after: r.after?.band };
