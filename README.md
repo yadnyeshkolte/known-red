@@ -4,7 +4,9 @@
 
 Coding agents often "fix" a failure they did not cause. Known Red gives them a shared memory of failed checks in [Meko](https://mekodata.ai). Before an agent touches the code, it asks whether the same test already failed the same way on another branch, and gets one clear instruction.
 
-![The dashboard: a failure that was seen before, with a map of the branches it was seen on](docs/dashboard.png)
+**[Open the live demo](https://known-red.pages.dev)**. It is a read-only copy of the history in Meko Cloud. You can paste a failed log there, and it is checked in your browser.
+
+[![The first page: a failure that was seen before, with a map of the branches it was seen on](docs/dashboard.png)](https://known-red.pages.dev)
 
 ## The answers
 
@@ -98,6 +100,7 @@ What this does not show:
 - `src/parse.js`: finds failed tests and their error in a log.
 - `src/ledger.js`: what is stored in Meko, and how it is read back.
 - `src/check.js`, `src/github.js`: check a run, record a rerun, learn from a repo.
+- `src/report.js`: the text an agent receives. The dashboard shows this same text.
 - `src/cli.js`, `src/mcp.js`, `src/server.js`, `web/`: the three ways to use it.
 - `data/`: public failure records from [yugabyte/meko](https://github.com/yugabyte/meko), [vitejs/vite](https://github.com/vitejs/vite), [prometheus/prometheus](https://github.com/prometheus/prometheus) and [containerd/containerd](https://github.com/containerd/containerd). `eval/`: the 39 cases and the replay.
 

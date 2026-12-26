@@ -5,6 +5,7 @@ import { keyOf } from './match.js';
 import { settings, Meko } from './meko.js';
 import { Ledger, pool, toRecord } from './ledger.js';
 import { checkRun, recordRerun, learn } from './check.js';
+import { report } from './report.js';
 
 const HELP = `known-red: was this CI failure already red somewhere else?
 
@@ -32,19 +33,6 @@ const env = new URL('../.env', import.meta.url);
 if (existsSync(env)) process.loadEnvFile(env);
 const say = (...a) => console.error(...a);
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
-
-export function report(r) {
-  const out = [];
-  for (const x of r.results) {
-    out.push(`${x.title}: ${x.failure.test}`, `  ${x.failure.error || 'No error text found.'}`, `  ${x.reason}`);
-    if (x.jobs?.length > 1) out.push(`  Failed in ${x.jobs.length} jobs of this run.`);
-    if (x.cause) out.push(`  Known cause: ${x.cause.text}${x.cause.pr ? ` (${x.cause.pr})` : ''}`);
-  }
-  if (r.unread.length) out.push(`No failed test found in the log of: ${r.unread.join(', ')}. Read it yourself.`);
-  if (r.notChecked) out.push(`${r.notChecked} more failed tests were not checked. This many at once is usually a real break.`);
-  out.push('', r.red.length ? `What to do: ${r.answer ? r.answer.advice : 'Not every failure could be checked. Treat this run as yours.'}` : 'Nothing failed in this run.');
-  return out.join('\n');
-}
 
 async function open() {
   const s = settings({ local: opt.local });

@@ -16,6 +16,7 @@ test('the local server only answers its own pages', async (t) => {
   });
   assert.equal((await ask('/')).code, 200);
   assert.equal((await ask('/lib/match.js')).code, 200);
+  assert.equal((await ask('/lib/report.js')).code, 200);
   assert.equal((await ask('/lib/meko.js')).code, 404);
   assert.equal((await ask('/..%2f.env')).code, 404);
   assert.equal((await ask('/data.json', { headers: { host: 'evil.example' } })).code, 403);

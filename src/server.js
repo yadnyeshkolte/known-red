@@ -7,8 +7,10 @@ import { checkRun } from './check.js';
 import { replay } from '../eval/run.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const LIB = new Set(['match.js', 'parse.js']); // the rules, shared with the browser
+const LIB = new Set(['match.js', 'parse.js', 'report.js']); // the rules and the agent's text, shared with the browser
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
+// The same rules for the local server and the public copy: only this site's own files may load, and no other site may frame it.
+const SAFE = { 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" };
 const json = async (p) => JSON.parse(await readFile(join(ROOT, p), 'utf8'));
 
 export async function snapshot(ledger, live) {
@@ -25,6 +27,7 @@ export async function build(ledger) {
   for (const f of LIB) await cp(join(ROOT, 'src', f), join(out, 'lib', f));
   const data = await snapshot(ledger, false);
   await writeFile(join(out, 'data.json'), JSON.stringify(data));
+  await writeFile(join(out, '_headers'), ['/*', ...Object.entries(SAFE).map(([k, v]) => `  ${k}: ${v}`), ''].join('\n')); // read by Cloudflare Pages
   return `Wrote dist/ with ${data.failures.length} failures and ${data.causes.length} causes from ${data.engine}.`;
 }
 
@@ -37,10 +40,7 @@ export function handler(ledger, port, check = checkRun) {
   };
   const handle = async (req, res) => {
     const send = (code, body, type = TYPES['.json']) => {
-      res.writeHead(code, {
-        'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
-        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
-      });
+      res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', ...SAFE });
       res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
     };
     try {

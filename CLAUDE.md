@@ -3,7 +3,8 @@
 Tells a coding agent whether a red CI check already failed the same way on another branch. Node 22+, no dependencies.
 
 - `npm test` runs the tests, `npm run eval` replays the 39 real cases. Run both before every commit.
-- `src/match.js` holds the rules and `src/parse.js` reads logs. The browser loads both, so no Node imports there.
+- `src/match.js` holds the rules, `src/parse.js` reads logs and `src/report.js` writes the agent's answer. The browser loads all three, so no Node imports there.
+- Public copy: https://known-red.pages.dev (Cloudflare Pages). `node src/cli.js build` writes `dist/` from Meko Cloud, then `npx wrangler pages deploy dist --project-name known-red --branch main`.
 - Rules that must stay true:
   - "Seen before" needs the same repo, test and error, and a rerun of the same commit that passed.
   - It means "rerun once", never "ignore".
