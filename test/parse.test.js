@@ -60,3 +60,21 @@ test('pytest: the summary line has both parts', () => {
 });
 
 test('a log without failures gives nothing', () => assert.deepEqual(parseLog(log('ok  pkg 0.1s')), []));
+
+const START = '============================= test session starts =============================';
+const end = (n) => `========================= ${n} failed, 3 passed in 0.68s =========================`;
+const names = (...l) => parseLog(log(...l)).map((x) => x.test);
+
+test('pytest: a run printed inside a failing test is not this job\'s failure', () => {
+  assert.deepEqual(names(START, '--- Captured stdout call ---', START, 'FAILED test_inner.py::test_x - NameError: x', end(1), 'FAILED testing/test_real.py::test_y - Failed: nomatch', end(1)),
+    ['testing/test_real.py::test_y']);
+});
+
+test('pytest: two runs after each other both count', () => {
+  assert.deepEqual(names(START, 'FAILED a.py::test_a - assert 1', end(1), START, 'FAILED b.py::test_b - assert 2', '=== 1 failed in 61.02s (0:01:01) ==='), ['a.py::test_a', 'b.py::test_b']);
+});
+
+test('pytest: when starts and ends do not pair up, every name is kept', () => {
+  assert.deepEqual(names(START, START, 'FAILED in.py::test_in - x', 'FAILED out.py::test_out - y', end(1)), ['in.py::test_in', 'out.py::test_out']);
+  assert.deepEqual(names(START, end(1), 'FAILED out.py::test_out - y', end(1)), ['out.py::test_out']);
+});

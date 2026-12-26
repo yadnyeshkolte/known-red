@@ -62,7 +62,7 @@ export const VERDICTS = {
   },
   no_record: {
     title: 'No earlier record',
-    advice: 'Nobody has recorded this exact failure. Treat it as yours.',
+    advice: 'This proves nothing either way. Judge it from the log and your change.',
   },
 };
 // From "most likely yours" to "least likely yours". A run is only as excusable as its worst test.

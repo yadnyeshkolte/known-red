@@ -16,7 +16,7 @@ From one log, a coding agent has to guess whether it caused a failure. Known Red
 | **Main is broken** | Two commits on main failed the same way in the last 7 days, and no rerun has passed since | Check main before you change your code. |
 | **Not proven flaky** | It failed the same way elsewhere, but no rerun ever passed | It could be real. Investigate it as yours. |
 | **Red again** | This commit was already rerun | It is yours. |
-| **No earlier record** | Nothing matches exactly | It is yours. |
+| **No earlier record** | Nothing matches exactly | That proves nothing either way. Judge it from the log and your change. |
 
 It never says "ignore this". If the log of any failed job cannot be read, the whole run counts as yours.
 
@@ -97,9 +97,18 @@ Partly. We asked Claude Sonnet 5.6 for its next step on the same 39 failures, tw
 | 9 flaky failures where it has no proof | 14 of 18 | **10 of 18** |
 | 11 real failures (lower is better) | 1 of 22 | **0 of 22** |
 
-**By the rule we set before the run, this is a fail:** the tool was not allowed to make agents worse on the failures it cannot help with, and it did. The drop came from "No earlier record", which says "Treat it as yours". Agents read missing history as a sign that the failure was real.
+**By the rule we set before the run, this is a fail:** the tool was not allowed to make agents worse on the failures it cannot help with, and it did. The drop came from "No earlier record", which said "Treat it as yours". Agents read missing history as a sign that the failure was real.
 
 One real failure was left out before the run, because main itself was broken at the time. This was one question and one reply per case, with no code edited. No agent chose to change code for a flaky failure, with or without the tool, so it says nothing about wrong fixes.
+
+**So we changed that message and tested it on 44 new failures.** They come from 19 public projects that are not in the tool's data, and none has an earlier record. Each was asked once per column.
+
+| Rerun or check main | Without | Old message | New message |
+|---|---|---|---|
+| 22 flaky failures (higher is better) | 20 | 15 | **18** |
+| 22 real failures (lower is better) | **0** | 1 | 1 |
+
+**The new message also missed our rule, by one case:** it had to do no worse than no tool on the real failures. We use it anyway, because it did better than the old one on flaky failures and the same on real ones. With one reply per case, gaps this small can be luck. In these tests Known Red helped agents when it had a record, and did not help when it had none.
 
 ## Limits
 

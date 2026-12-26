@@ -8,6 +8,8 @@ const JS_FAIL = /^\s*FAIL\s+(\S.*? > .+?)\s*$/;
 const JEST_FILE = /^\s*FAIL\s+(?!.* > )(?:\S+ )?(\S+\.[cm]?[jt]sx?)(?:\s+\([\d.]+ m?s\))?\s*$/;
 const JEST_TEST = /^\s*● (?!Console$)(\S.*?)\s*$/;
 const PY_FAIL = /^FAILED (\S+::\S+)(?: - (.+))?$/;
+const PY_START = /^=+ test session starts.* =+$/;
+const PY_END = /^=+ .*\b(?:passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?|no tests ran)\b.* in [\d.]+s(?: \([\d:]+\))? =+$/;
 const TELLS = /Error:|error|expected|want|got|panic|Timeout|timed out|_test\.go:\d+: \S/;
 const NOISE = /^(?:Error Trace:|Test:|=== |--- |⎯)/;
 const SKIP = new Set(['TestMain', 'Test', 'TestCRISuite']);
@@ -105,12 +107,28 @@ function jestErrors(lines) {
   return found;
 }
 
+/**
+ * pytest: one summary line for each failed test. A test can run pytest itself and print that whole run, so a line inside
+ * an inner run is not a failure of this job. When the starts and ends do not pair up, every name is kept.
+ */
+function pytestErrors(lines) {
+  const found = [];
+  let depth = 0; let paired = true;
+  for (const line of lines) {
+    if (PY_START.test(line)) depth++;
+    else if (PY_END.test(line)) { if (--depth < 0) paired = false; }
+    const m = line.match(PY_FAIL);
+    if (m) found.push({ inner: depth > 1, test: m[1], error: tidy(m[2] ?? '') });
+  }
+  const outer = found.filter((f) => !f.inner);
+  return new Map((paired && depth === 0 && outer.length ? outer : found).map((f) => [f.test, f.error]));
+}
+
 /** @returns {{test:string,error:string}[]} parent Go tests are dropped when a subtest failed. */
 export function parseLog(log) {
   const lines = clean(log);
   const go = goErrors(lines);
   const names = [...go.keys()];
   for (const n of names) if (SKIP.has(n) || names.some((k) => k.startsWith(`${n}/`))) go.delete(n);
-  const py = new Map(lines.flatMap((l) => { const m = l.match(PY_FAIL); return m ? [[m[1], tidy(m[2] ?? '')]] : []; }));
-  return [...go, ...vitestErrors(lines), ...jestErrors(lines), ...py].map(([test, error]) => ({ test, error }));
+  return [...go, ...vitestErrors(lines), ...jestErrors(lines), ...pytestErrors(lines)].map(([test, error]) => ({ test, error }));
 }
