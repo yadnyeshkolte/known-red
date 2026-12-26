@@ -2,7 +2,7 @@
 
 **A CI check goes red. Is it your change, or was it already red somewhere else?**
 
-Coding agents often "fix" a failure they did not cause. Known Red gives them a shared memory of failed checks in [Meko](https://mekodata.ai). Before an agent touches the code, it asks whether the same test already failed the same way on another branch, and gets one clear instruction.
+From one log, a coding agent has to guess whether it caused a failure. Known Red gives agents a shared memory of failed checks in [Meko](https://mekodata.ai). Before an agent touches the code, it asks whether the same test already failed the same way on another branch, and gets one clear instruction.
 
 **[Open the live demo](https://known-red.pages.dev)**. It is a read-only copy of the history in Meko Cloud. You can paste a failed log there, and it is checked in your browser.
 
@@ -86,6 +86,20 @@ What this does not show:
 - This is not a blind test. The log reader was corrected while looking at these same failures, which moved the result from 15 to 16.
 - The replay treats a rerun result as known from the moment its run started. In real use it is known a little later.
 - We have not measured whether agents using this version write fewer wrong fixes.
+
+### Does it help an agent?
+
+Partly. We asked Claude Sonnet 5.6 for its next step on the same 39 failures, twice without Known Red and twice with the exact text it returns. For a flaky failure, a good next step is to rerun or to look at main. For a real one, it is not.
+
+| Rerun or check main, both runs together | Without | With Known Red |
+|---|---|---|
+| 18 flaky failures where it answers "seen before" or "main is broken" | 29 of 36 | **36 of 36** |
+| 9 flaky failures where it has no proof | 14 of 18 | **10 of 18** |
+| 11 real failures (lower is better) | 1 of 22 | **0 of 22** |
+
+**By the rule we set before the run, this is a fail:** the tool was not allowed to make agents worse on the failures it cannot help with, and it did. The drop came from "No earlier record", which says "Treat it as yours". Agents read missing history as a sign that the failure was real.
+
+One real failure was left out before the run, because main itself was broken at the time. This was one question and one reply per case, with no code edited. No agent chose to change code for a flaky failure, with or without the tool, so it says nothing about wrong fixes.
 
 ## Limits
 
