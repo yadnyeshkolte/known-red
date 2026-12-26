@@ -91,10 +91,11 @@ export class Ledger {
   async propose({ repo, test, error, text, pr }) {
     const key = keyOf({ repo, test, error });
     if (!key) throw new Error('A cause needs the repo, the test and its error text.');
+    if (error.length > 4000) throw new Error('Give only the error line, not the whole log.');
     if (text.length > 1000) throw new Error('Keep the cause under 1,000 characters.');
     if (pr && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr)) throw new Error('The pull request must be a github.com link.');
     const rid = createHash('sha256').update(JSON.stringify([key, text, pr])).digest('hex').slice(0, 8);
-    const id = await this.write({ kind: 'proposal', rid, key, repo, test, error: error.slice(0, 500), text, pr, at: new Date().toISOString(), by: this.by },
+    const id = await this.write({ kind: 'proposal', rid, key, repo, test, error, text, pr, at: new Date().toISOString(), by: this.by },
       `Proposed cause ${rid} for CI failure ${key}. ${text}`, this.caseOf('proposals'));
     if (!id) throw new Error('Meko did not save the cause.');
     return rid;
@@ -102,12 +103,12 @@ export class Ledger {
 
   /** Proposals that no person has looked at yet, oldest first. */
   async proposals() {
-    const rows = await this.readList();
+    const rows = await this.readAll();
     const done = new Set(rows.filter((r) => r.kind === 'review').map((r) => r.of));
     return [...new Map(rows.filter((r) => r.kind === 'proposal' && !done.has(r.rid)).map((r) => [r.rid, r])).values()].sort((a, b) => (a.at < b.at ? -1 : 1));
   }
 
-  /** A person's decision. The cause is shared first: if that fails, the proposal stays in the list. */
+  /** A person's decision, written down last: if sharing the cause fails, the proposal stays in the list. */
   async review(proposal, approved) {
     if (approved) await this.addCause(proposal);
     const at = new Date().toISOString();
@@ -163,17 +164,12 @@ export class Ledger {
 
   /** Everything, for the dashboard. Only known fields are copied: Meko's own rows also carry the member's name and email. */
   async all() {
-    const [rows, causes] = await Promise.all([this.canPage ? this.readPages() : this.readByKey(), this.causes()]);
+    const [rows, causes] = await Promise.all([this.readAll(), this.causes()]);
     return { failures: join(rows.flatMap((m) => (FIELDS[m.kind] ? [pick(m, FIELDS[m.kind])] : []))).failures, causes };
   }
 
-  /** At least all proposals and reviews. Meko Cloud's list cannot be narrowed to one conversation, so there it reads every record. */
-  async readList() {
-    if (this.canPage) return this.readPages();
-    const { results = [] } = await this.ask('memory_search', { query: 'CI failure', run_id: this.caseOf('proposals'), limit: 100 });
-    if (results.length === 100) throw new Error('More than 100 records are waiting here. Meko on a computer cannot list them all.');
-    return results.map((r) => readMeta(r.metadata));
-  }
+  /** Neither kind of Meko can list one conversation, so this reads every record. */
+  readAll() { return this.canPage ? this.readPages() : this.readByKey(); }
 
   async readPages() {
     const list = await this.pages({}, 'memories');

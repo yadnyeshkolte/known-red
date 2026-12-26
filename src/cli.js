@@ -62,8 +62,8 @@ const commands = {
     const have = new Set((await ledger.all()).causes.map(id));
     const fresh = json(target).filter((c) => !have.has(id(c)));
     await pool(fresh, 4, (c) => ledger.addCause(c));
-    const notes = await pool(json(target), 3, (c) => saveNote(ledger, c));
-    console.log(`Saved ${fresh.length} causes and shared them. ${notes.filter((n) => n !== 'already there').length} new fix notes.`);
+    const ready = await pool(json(target), 3, (c) => saveNote(ledger, c));
+    console.log(`Saved ${fresh.length} causes and shared them. ${ready.filter(Boolean).length} of ${ready.length} fix notes can be searched.`);
   },
   async review() {
     if (!process.stdin.isTTY) throw new Error('Approving needs a person at a terminal.');
@@ -75,13 +75,14 @@ const commands = {
         console.log(`\n${p.repo}  ${plain(p.test)}\n  Error: ${plain(p.error)}\n  Cause: ${plain(p.text)}\n  Fix:   ${p.pr ?? 'no pull request given'}\n  Found by ${p.by ?? 'an unnamed agent'} on ${p.at.slice(0, 10)}`);
         const a = (await ask.question('Share this with every agent? yes, no, or Enter to decide later: ')).trim().toLowerCase();
         if (a !== 'yes' && a !== 'no') continue;
-        await ledger.review(p, a === 'yes');
-        if (a === 'no') { console.log('Rejected. No agent will see it.'); continue; }
-        console.log('Shared. Saving the fix note...');
-        try {
-          console.log(`Fix note: ${await saveNote(ledger, p)}.`);
-          for (const g of await replayGaps(ledger, p)) console.log(`Meko ran an earlier weak search again. Match before: ${g.before}, now: ${g.after}.`);
-        } catch (e) { console.log(`The cause is shared, but the fix note is not finished: ${e.message}`); }
+        if (a === 'no') { await ledger.review(p, false); console.log('Rejected. No agent will see it.'); continue; }
+        // The note goes first. If anything fails here, the proposal stays in the list and the next "review" can finish it.
+        console.log('Saving the fix note...');
+        const ready = await saveNote(ledger, p);
+        await ledger.review(p, true);
+        console.log('Approved and shared with every agent.');
+        if (!ready) { console.log('Meko is still indexing the fix note, so earlier weak searches were not run again.'); continue; }
+        for (const g of await replayGaps(ledger, p)) console.log(`Meko ran an earlier weak search again. Match before: ${g.before}, now: ${g.after}.`);
       }
     } finally { ask.close(); }
   },

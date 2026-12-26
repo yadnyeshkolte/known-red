@@ -15,21 +15,23 @@ export function noteText(c) {
   return `# ${question(c)}\n\n${c.text}\n\n${fix}Project ${c.repo}. Full test name: ${c.test}\n`;
 }
 
-/** Saves one note. Meko knows a file by its content, so saving it twice keeps one copy. Returns once it can be searched. */
+/**
+ * Saves one note. Meko knows a file by its content, so saving it twice keeps one copy.
+ * True once it can be searched, false when Meko is still indexing it.
+ */
 export async function saveNote(ledger, cause, { every = 3000, tries = 15 } = {}) {
   const bytes = Buffer.from(noteText(cause)); const hash = createHash('sha256').update(bytes).digest('hex');
   const slot = await ledger.ask('knowledgebase_upload_document', {
     filename: `fix-${hash.slice(0, 12)}.md`, size: bytes.length, content_hash: hash, content_head_base64: bytes.subarray(0, 3072).toString('base64'),
   });
-  if (slot.already_uploaded) return 'already there';
-  await ledger.meko.upload(slot, bytes);
+  if (!slot.already_uploaded) await ledger.meko.upload(slot, bytes);
   for (let i = 0; i < tries; i++) {
-    await sleep(every);
+    if (i || !slot.already_uploaded) await sleep(every);
     const { state } = await ledger.ask('knowledgebase_document_status', { document_key: slot.key });
-    if (state === 'completed') return 'saved';
+    if (state === 'completed') return true;
     if (state === 'failed') throw new Error('Meko could not index the fix note.');
   }
-  return 'saved, still being indexed';
+  return false;
 }
 
 /**

@@ -177,8 +177,8 @@ test('a search that found nothing is run again after the missing note is saved',
   const meko = fakeMeko(); const ledger = await new Ledger(meko).open(); const cause = { ...f, text: 'It reads the clock twice.' };
   assert.deepEqual((await similarFixes(ledger, f)).notes, []);
   assert.deepEqual((await gaps(ledger)).map((g) => g.query), [question(f)]);
-  assert.equal(await saveNote(ledger, cause, { every: 1 }), 'saved');
-  assert.equal(await saveNote(ledger, cause, { every: 1 }), 'already there');
+  assert.equal(await saveNote(ledger, cause, { every: 1 }), true);
+  assert.equal(await saveNote(ledger, cause, { every: 1 }), true); assert.equal(meko.docs.size, 1, 'one copy');
   assert.deepEqual(await replayGaps(ledger, cause), [{ query: question(f), before: 'low', after: 'high' }]);
   const line = (n) => ({ ...f, test: 'TestLine', error: `a_test.go:${n}: got ${n}, want 6` });
   await similarFixes(ledger, line(367));
@@ -200,4 +200,12 @@ test('an approved cause reaches the next agent even when no failure was saved', 
   await new Promise((r) => setTimeout(r, 5)); await ledger.addCause({ ...f, text: 'Newer finding.' }); meko.shared.reverse(); ledger.shared = undefined; // newest first now
   assert.match((await agent(ledger, 'codex', ['check_failure', asked]))[0], /Newer finding/, 'the newest cause wins, in any list order');
   assert.match(meko.turns.at(-2).reasoning, /Known cause reused.*pull\/9.*Found by claude-code.*Asked by codex/);
+});
+
+test('a long error keeps its match after approval, and 60 finished reviews do not block the next one', async () => {
+  const ledger = await new Ledger(fakeMeko({ cloud: false })).open(); const long = { ...f, error: Array.from({ length: 30 }, (_, i) => `${'abcdefghij'[i % 10].repeat(40)}x`).join(' ') };
+  for (let i = 0; i < 60; i++) { await ledger.propose({ ...f, test: `TestDone${i}`, text: 'x' }); await ledger.review((await ledger.proposals())[0], false); }
+  await ledger.propose({ ...long, text: 'It reads the clock twice.' });
+  await ledger.review((await ledger.proposals())[0], true);
+  assert.equal((await ledger.find(long)).causes.length, 1);
 });
