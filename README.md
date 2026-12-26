@@ -116,6 +116,38 @@ One real failure was left out before the run, because main itself was broken at 
 
 **The new message also missed our rule, by one case:** it had to do no worse than no tool on the real failures. We use it anyway, because it did better than the old one on flaky failures and the same on real ones. With one reply per case, gaps this small can be luck. In these tests Known Red helped agents when it had a record, and did not help when it had none.
 
+### Does it save an agent work?
+
+Yes when it has a useful record: a rerun that passed, or main broken the same way. Without one, it adds work.
+
+We gave Codex (gpt-6.3-astra) 38 of the same failures as real tasks: the source, the branch's changes, the full log, and the question "rerun, check main, or change the code?". Each was done once from scratch and once with Known Red connected, 76 runs in all.
+
+| | Good next step, from scratch | Good next step, with Known Red | Steps | Tokens | Time |
+|---|---|---|---|---|---|
+| 18 flaky failures with a useful record | 17 | 18 | 57 → **18** | **37% fewer** | **31% less** |
+| 20 others: 9 flaky without proof, 11 real | 17 | 17 | 47 → **79** | **64% more** | **29% more** |
+| All 38 | 34 | 35 | 104 → 97 | 9% more | 1% less |
+
+With a useful record the agent made one call and answered, typically in 13 seconds instead of 18. Without one it asked, got nothing it could act on, and then did the normal work as well. **Over all 38 there was no clear saving.** It pays off where the same failures keep coming back and somebody's rerun result was recorded.
+
+Before the run we set five rules, and it met all five:
+
+1. With a useful record: at least as many good next steps as without the tool.
+2. With a useful record: fewer tokens in at least 13 of the 18 cases (it was 17), and in the middle case.
+3. With a useful record: less time in the middle case.
+4. Flaky without proof: at most one good next step fewer.
+5. Real failures: no more wrong next steps.
+
+None of these limited the extra cost on the other 20, so we show it here. `node eval/codex.js` prints this table from the 76 runs in `eval/codex.json`.
+
+What this does not show:
+
+- We timed the decision, not getting to a green check. Nothing was rerun or edited.
+- The 18 failures come from 10 different tests in four projects. It was one model and one run per case, on failures we had worked with before.
+- Tokens are input plus output, and most of the input was cached, which is cheaper. Without the cached part it is 15% fewer with a useful record and 9% more on the others.
+- Meko ran on the same computer, and GitHub's answers came from saved copies. There were no fix notes in the memory, so searching for similar fixes could only cost time.
+- An earlier trial of 2 failures (6 runs) asked for the root cause instead. Known Red saved no time there, and tokens went down in one case and up in the other. We changed the question after seeing that.
+
 ## Limits
 
 - It reads Go, Vitest, Jest and pytest logs from GitHub Actions.
