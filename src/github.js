@@ -27,8 +27,16 @@ async function api(path, raw = false) {
   }
 }
 
+const CLEAR = ['success', 'failure', 'skipped', 'neutral'];
+/** The status jobs that other red jobs explain. None if a job was cancelled, timed out or missing from the list: the status job may be red because of that one. */
+export function explained(gates, jobs, total = jobs.length) {
+  if (jobs.length < total || jobs.some((j) => !CLEAR.includes(j.conclusion))) return [];
+  const red = jobs.filter((j) => j.conclusion === 'failure' && !gates.includes(j));
+  return gates.filter((g) => red.some((j) => j.completed_at <= g.started_at)).map((g) => g.name);
+}
+
 export async function failuresIn(repo, r, attempt) {
-  const { jobs } = await api(`repos/${repo}/actions/runs/${r.id}/attempts/${attempt}/jobs?per_page=100`);
+  const { jobs, total_count: total } = await api(`repos/${repo}/actions/runs/${r.id}/attempts/${attempt}/jobs?per_page=100`);
   const lost = []; const gates = [];
   const lists = await pool(jobs.filter((j) => j.conclusion === 'failure'), 4, async (j) => {
     let log;
@@ -38,10 +46,7 @@ export async function failuresIn(repo, r, attempt) {
     const parts = failed.length <= MOST ? logParts(log, failed.map((t) => t.test)) : new Map();
     return failed.map((t) => ({ ...t, excerpt: parts.get(t.test), repo, branch: r.head_branch, sha: r.head_sha, run: r.id, job: j.name, at: j.started_at, attempt }));
   });
-  // A status job is explained only by another red job that had finished before it started.
-  const red = jobs.filter((j) => j.conclusion === 'failure' && !gates.includes(j));
-  const status = gates.filter((g) => red.some((j) => j.completed_at <= g.started_at)).map((g) => g.name);
-  return { jobs, lost, status, failures: lists.flat() };
+  return { jobs, lost, status: explained(gates, jobs, total), failures: lists.flat() };
 }
 
 /** The failed tests of a run's newest attempt, or of the attempt that the link names. */

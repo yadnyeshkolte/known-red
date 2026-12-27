@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { Ledger, join } from '../src/ledger.js';
+import { explained } from '../src/github.js';
 import { checkFailure, remember } from '../src/check.js';
 import { mcp } from '../src/mcp.js';
 import { report } from '../src/report.js';
@@ -296,4 +297,14 @@ test('a status job is named, and does not hide the answer', () => {
   const text = report({ results: [], unread: [], status: ['CI gate'], red: ['unit', 'CI gate'], answer });
   assert.match(text, /Red only because another job failed: CI gate/);
   assert.match(text, /What to do: Rerun this commit once/);
+});
+
+test('a status job is excused only when every other job is accounted for', () => {
+  const j = (name, conclusion, from, to) => ({ name, conclusion, started_at: `2026-12-01T10:0${from}:00Z`, completed_at: `2026-12-01T10:0${to}:00Z` });
+  const unit = j('unit', 'failure', 1, 3); const gate = j('CI gate', 'failure', 4, 5);
+  assert.deepEqual(explained([gate], [unit, j('docs', 'skipped', 1, 1), gate]), ['CI gate']);
+  assert.deepEqual(explained([gate], [unit, j('e2e', 'cancelled', 1, 3), gate]), []);
+  assert.deepEqual(explained([gate], [unit, j('e2e', 'timed_out', 1, 3), gate]), []);
+  assert.deepEqual(explained([gate], [unit, gate], 101), []); // GitHub lists 100 jobs at a time
+  assert.deepEqual(explained([gate], [j('late', 'failure', 4, 6), gate]), []);
 });

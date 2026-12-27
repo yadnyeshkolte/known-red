@@ -9,7 +9,7 @@ Tells a coding agent whether a red CI check already failed the same way on anoth
   - "Seen before" needs the same repo, test and error, and a rerun of the same commit that passed.
   - Earlier failures on the same branch count only on main. On a feature branch they may be the author's own break.
   - It means "rerun once", never "ignore".
-  - If any failed job cannot be read, the run counts as yours. The one exception is a job that runs nothing itself and goes red because another job did (`isStatusJob`). Keep that test strict.
+  - If any failed job cannot be read, the run counts as yours. The one exception is a job that runs nothing itself and goes red because another job did (`isStatusJob`), and only when no job was cancelled, timed out or missing (`explained`). Keep both strict.
 - Each distinct failure has its own Meko conversation ids (`caseOf`), one for records and one for answers. A search over the whole datapack loses exact matches behind lookalikes.
 - Failure and rerun records are only added, never changed.
 - A cause that an agent found is a proposal until a person approves it. Never add an approve tool to `src/mcp.js`, and never show a proposal in an answer.

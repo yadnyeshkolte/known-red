@@ -34,7 +34,7 @@ Built for ContextCon, theme 02, Never Solve It Twice. Here the "ticket" is a fai
 | **Red again** | This commit was already rerun | It is yours. |
 | **No earlier record** | Nothing matches exactly | That proves nothing either way. Judge it from the log and your change. |
 
-It never says "ignore this". If no failed test can be found in a red job, the whole run counts as yours. The one exception is a job that runs nothing itself and only repeats that another job failed, such as Meko's "CI gate".
+It never says "ignore this". If no failed test can be found in a red job, the whole run counts as yours. The one exception is a job that runs nothing itself and only repeats that another job failed, such as Meko's "CI gate". If any job was cancelled or timed out, even that one counts as yours.
 
 ## Try it
 
