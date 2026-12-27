@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalise, keyOf, cleanBranch, decide, worst } from '../src/match.js';
 import { readTarget } from '../src/github.js';
+import { report } from '../src/report.js';
 
 const base = { repo: 'o/r', test: 'TestA', error: 'got 5, want 6' };
 const now = { ...base, branch: 'mine', sha: 'now', at: '2026-12-10' };
@@ -24,6 +25,8 @@ test('a long error keeps its key when a number gets longer', () => {
 test('a repo name made of dots is refused', () => {
   assert.throws(() => readTarget('../..', '1')); assert.throws(() => readTarget('https://github.com/a/../actions/runs/1'));
   assert.equal(readTarget('vercel/next.js', '1').repo, 'vercel/next.js');
+  const link = 'https://github.com/a/b/actions/runs/12';
+  assert.deepEqual([link, `${link}/attempts/3`, `${link}/attempts/0`, `${link}/job/7`].map((l) => readTarget(l).attempt), [undefined, 3, undefined, undefined]);
 });
 
 test('a personal branch prefix is removed, a usual one stays', () => {
@@ -87,4 +90,10 @@ test('a failure without error text cannot be excused', () => {
 test('a run is only as excusable as its worst test', () => {
   assert.equal(worst([{ verdict: 'seen_before' }, { verdict: 'no_record' }]).verdict, 'no_record');
   assert.equal(worst([]), null);
+});
+
+test('a run that is green after a rerun says how to check the first attempt', () => {
+  const run = (attempt) => report({ attempt, results: [], unread: [], red: [], answer: null });
+  assert.match(run(2), /attempt 2 .*\/attempts\/1/);
+  assert.equal(run(1).trim(), 'Nothing failed in this run.');
 });

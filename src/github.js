@@ -8,10 +8,10 @@ const run = promisify(execFile);
 const REPO = /^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/; // never only dots: this goes into an API path
 
 export function readTarget(target, runId) {
-  const m = String(target).match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/);
+  const m = String(target).match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)(?:\/attempts\/([1-9]\d*))?/);
   const repo = m?.[1] ?? target; const id = m?.[2] ?? runId;
   if (!REPO.test(repo) || !/^\d+$/.test(String(id))) throw new Error('Give a GitHub Actions run link, or owner/repo and a run number.');
-  return { repo, id: String(id) };
+  return { repo, id: String(id), attempt: m?.[3] ? +m[3] : undefined };
 }
 
 let escapes = ['--allow-escape-sequences']; // newer gh versions need this for logs, older ones do not know it
@@ -37,9 +37,9 @@ export async function failuresIn(repo, r, attempt) {
   return { jobs, lost, failures: lists.flat() };
 }
 
-/** The failed tests of a run's newest attempt. */
-export async function readRun(repo, id) {
-  const r = await api(`repos/${repo}/actions/runs/${id}`);
+/** The failed tests of a run's newest attempt, or of the attempt that the link names. */
+export async function readRun(repo, id, attempt) {
+  const r = await api(`repos/${repo}/actions/runs/${id}${attempt ? `/attempts/${attempt}` : ''}`);
   if (r.status !== 'completed') throw new Error('That run has not finished yet.');
   return { run: r, ...(await failuresIn(repo, r, r.run_attempt)) };
 }
