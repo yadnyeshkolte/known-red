@@ -17,7 +17,7 @@ export async function checkFailure(ledger, { excerpt, ...failure }, { trace = tr
 /** Checks a whole GitHub run, then records its failures for the next agent. */
 export async function checkRun(ledger, target, runId, opts) {
   const { repo, id, attempt } = readTarget(target, runId);
-  const { run, jobs, failures } = await readRun(repo, id, attempt);
+  const { run, jobs, failures, status } = await readRun(repo, id, attempt);
   const red = jobs.filter((j) => j.conclusion === 'failure').map((j) => j.name);
   // The same failure in five jobs is one question, so it costs one search.
   const distinct = [...Map.groupBy(failures, (f) => keyOf(f) ?? `${f.test} without error text`).values()];
@@ -27,8 +27,8 @@ export async function checkRun(ledger, target, runId, opts) {
     const r = known.get(toRecord(f).rid);
     return !r ? ledger.addFailure(f) : r.log ? null : ledger.addLog(f);
   });
-  const unread = red.filter((name) => !failures.some((f) => f.job === name));
-  return { repo, id, attempt: run.run_attempt, url: run.html_url, branch: cleanBranch(run.head_branch), red, unread, results, notChecked: Math.max(0, distinct.length - MOST), answer: unread.length || distinct.length > MOST ? null : worst(results) };
+  const unread = red.filter((name) => !failures.some((f) => f.job === name) && !status.includes(name)); // a status job only repeats that another job failed
+  return { repo, id, attempt: run.run_attempt, url: run.html_url, branch: cleanBranch(run.head_branch), red, unread, status, results, notChecked: Math.max(0, distinct.length - MOST), answer: unread.length || distinct.length > MOST ? null : worst(results) };
 }
 
 /** After a rerun: writes down whether it passed, so the next agent has proof instead of a guess. */

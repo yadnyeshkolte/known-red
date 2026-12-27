@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLog, logParts } from '../src/parse.js';
+import { parseLog, logParts, isStatusJob } from '../src/parse.js';
 
 const T = '2026-12-24T05:49:04.1234567Z ';
 const log = (...l) => l.map((x) => T + x).join('\n');
@@ -171,3 +171,20 @@ test('log part: tests with the same last name in other files or classes are not 
   assert.match(partOf('tests/y.py::TestB::test_get', ...py), /three/);
 });
 
+const job = (script, env = [], after = []) => log('Complete job name: CI gate', `##[group]Run ${script[0]}`, ...script, 'shell: /usr/bin/bash -e {0}', ...env, '##[endgroup]', ...after, '##[error]Process completed with exit code 1.', 'Cleaning up orphan processes');
+const GATE = ['echo "Results: $RESULTS"', 'case " $RESULTS " in', "  *' failure '* | *' cancelled '*) exit 1 ;;", 'esac'];
+
+test('a job that only repeats that another job failed is recognised', () => {
+  assert.equal(isStatusJob(job(GATE, ['env:', '  RESULTS: success failure success skipped'], ['Results: success failure success skipped'])), true);
+  assert.equal(isStatusJob(job(['exit 1'])), true);
+});
+
+test('a job that did any work of its own is never a status job', () => {
+  assert.equal(isStatusJob(job(['make test'])), false);
+  assert.equal(isStatusJob(job(['make lint', 'exit 1'])), false);
+  assert.equal(isStatusJob(job(['exit 1'], [], ['error: something broke'])), false);
+  assert.equal(isStatusJob(job([...GATE, 'make lint'], ['env:', '  RESULTS: success failure'], ['Results: success failure'])), false);
+  assert.equal(isStatusJob(job(GATE, ['env:', '  RESULTS: success skipped'], ['Results: success skipped'])), false);
+  assert.equal(isStatusJob(log('##[group]Run actions/checkout@v4', '##[endgroup]') + '\n' + job(['exit 1'])), false);
+  assert.equal(isStatusJob(''), false);
+});

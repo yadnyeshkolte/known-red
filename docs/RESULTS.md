@@ -20,6 +20,19 @@ What this does not show:
 - We have not measured whether agents using this version write fewer wrong fixes.
 - A fix note starts with the failure's own test name and error, so finding it again for the same failure is expected. Whether notes help with a different failure is not measured.
 
+### Whole runs
+
+The replay above asks about one failed job. The `check` command looks at every red job in the run, and one job it cannot explain makes the whole run yours. We checked the same 39 cases that way on 27 December and found a mistake: Meko, containerd and Prometheus have a job that runs nothing and only repeats that another job failed. Known Red counted it as an unexplained failure. It now recognises such a job.
+
+| Whole run | Seen before | Main is broken | Not proven flaky | No earlier record | Not every job explained: yours |
+|---|---|---|---|---|---|
+| 27 flaky, before the fix | 7 | 0 | 3 | 2 | 15 |
+| 27 flaky, after | **15** | 2 | 4 | 5 | 1 |
+| 12 real, before the fix | 0 | 0 | 0 | 1 | 11 |
+| 12 real, after | **0** | 0 | 0 | 6 | 6 |
+
+The agent tests below used the answer for one failed job, so they are not changed by this.
+
 ## Does it help an agent?
 
 Partly. We asked Claude Sonnet 5.6 for its next step on the same 39 failures, twice without Known Red and twice with the exact text it returns. For a flaky failure, a good next step is to rerun or to look at main. For a real one, it is not.

@@ -268,3 +268,22 @@ export function logParts(log, tests) {
   const block = (t) => { const i = at.get(t) ?? pytestStart(lines, t); return i < 0 ? [] : lines.slice(i, blockEnd(lines, i)); };
   return new Map(tests.map((t) => [t, fit(go.get(t) ?? block(t))]));
 }
+
+/**
+ * Many projects end with a job that runs nothing itself: it goes red because another job did ("CI gate").
+ * True only when the job's one script is a bare `exit 1`, or prints and tests a list of job results that has a failure in it.
+ * Anything else, such as a second script, an action or an unknown command, is not such a job.
+ */
+export function isStatusJob(log) {
+  const lines = clean(log); const groups = lines.flatMap((l, i) => (/^##\[group\]Run /.test(l) ? [i] : []));
+  if (groups.length !== 1 || parseLog(log).length) return false;
+  const end = lines.indexOf('##[endgroup]', groups[0]); if (end < 0) return false;
+  const shell = lines.findIndex((l, i) => i > groups[0] && i < end && /^shell: /.test(l)); if (shell < 0) return false;
+  const script = lines.slice(groups[0] + 1, shell).map((l) => l.trim()).filter(Boolean);
+  const after = lines.slice(end + 1).filter((l) => l.trim() && !/^(Process completed with exit code 1\.|Cleaning up orphan processes)$/.test(l.trim()));
+  if (script.length === 1 && script[0] === 'exit 1') return !after.length;
+  const results = lines.slice(shell + 1, end).map((l) => l.match(/^\s+(\w+): ((?:(?:success|failure|cancelled|skipped) ?)+)$/)).find((m) => m && /failure/.test(m[2]));
+  if (!results) return false;
+  const known = new RegExp(`^(echo "[^"\`]*\\$${results[1]}"|case " ?\\$${results[1]} ?" in|\\*.*\\) exit 1 ;;|esac)$`);
+  return script.every((l) => known.test(l)) && after.length <= 1 && after.every((l) => l.trim().endsWith(results[2].trim()));
+}

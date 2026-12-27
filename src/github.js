@@ -1,7 +1,7 @@
 // Reads CI runs through the GitHub CLI, so no GitHub token has to be stored here.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { parseLog, logParts } from './parse.js';
+import { parseLog, logParts, isStatusJob } from './parse.js';
 import { pool } from './ledger.js';
 
 const run = promisify(execFile);
@@ -29,15 +29,19 @@ async function api(path, raw = false) {
 
 export async function failuresIn(repo, r, attempt) {
   const { jobs } = await api(`repos/${repo}/actions/runs/${r.id}/attempts/${attempt}/jobs?per_page=100`);
-  const lost = [];
+  const lost = []; const gates = [];
   const lists = await pool(jobs.filter((j) => j.conclusion === 'failure'), 4, async (j) => {
     let log;
     try { log = await api(`repos/${repo}/actions/jobs/${j.id}/logs`, true); } catch { lost.push(j.name); return []; } // GitHub deletes old logs
     const failed = parseLog(log);
+    if (!failed.length && isStatusJob(log)) gates.push(j);
     const parts = failed.length <= MOST ? logParts(log, failed.map((t) => t.test)) : new Map();
     return failed.map((t) => ({ ...t, excerpt: parts.get(t.test), repo, branch: r.head_branch, sha: r.head_sha, run: r.id, job: j.name, at: j.started_at, attempt }));
   });
-  return { jobs, lost, failures: lists.flat() };
+  // A status job is explained only by another red job that had finished before it started.
+  const red = jobs.filter((j) => j.conclusion === 'failure' && !gates.includes(j));
+  const status = gates.filter((g) => red.some((j) => j.completed_at <= g.started_at)).map((g) => g.name);
+  return { jobs, lost, status, failures: lists.flat() };
 }
 
 /** The failed tests of a run's newest attempt, or of the attempt that the link names. */

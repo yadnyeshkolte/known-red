@@ -291,3 +291,9 @@ test('the newest saved logs are listed first, one for each commit', () => {
   assert.deepEqual(text.match(/L\d/g), ['L9', 'L8', 'L6']);
 });
 
+test('a status job is named, and does not hide the answer', () => {
+  const answer = { advice: 'Rerun this commit once.' };
+  const text = report({ results: [], unread: [], status: ['CI gate'], red: ['unit', 'CI gate'], answer });
+  assert.match(text, /Red only because another job failed: CI gate/);
+  assert.match(text, /What to do: Rerun this commit once/);
+});
