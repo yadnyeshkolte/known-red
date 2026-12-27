@@ -56,8 +56,9 @@ const commands = {
   },
   async log() { console.log((await (await open()).readLog(target)).split('\n').map(plain).join('\n')); },
   async learn() {
-    const r = await learn(await open(), target, { days: +opt.days, max: +opt.max });
+    const ledger = await open(); const r = await learn(ledger, target, { days: +opt.days, max: +opt.max });
     console.log(`Read ${r.runs} runs, saved ${r.added} new failures and ${r.proven} new rerun results. ${r.unreadable} runs had no readable log.`);
+    if (ledger.lostLogs) console.log(`${ledger.lostLogs} log parts could not be saved. The failures themselves were.`);
   },
   async cause() {
     const ledger = await open(); const id = (c) => `${c.key ?? keyOf(c)} ${c.pr ?? c.text}`;

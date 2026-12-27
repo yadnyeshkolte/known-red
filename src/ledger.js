@@ -48,7 +48,7 @@ export function toRecord(f) {
 const PROPOSED = 'Proposed cause '; // how the text of a proposal and of a person's decision starts
 
 export class Ledger {
-  constructor(meko, { name = 'ci-failures' } = {}) { this.meko = meko; this.name = name; this.read = new Map(); }
+  constructor(meko, { name = 'ci-failures' } = {}) { this.meko = meko; this.name = name; this.read = new Map(); this.lostLogs = 0; }
   // by: which agent is writing ("claude-code", "codex"). Unset for imports and the command line.
 
   async open() {
@@ -100,15 +100,20 @@ export class Ledger {
     const filename = `${run}-${test.replace(/[^\w.-]+/g, '_').slice(0, 80)}.log`;
     try {
       const { content_hash: hash } = await this.ask('artifact_put', { filename, content_type: 'text/plain', content_base64: Buffer.from(excerpt).toString('base64') });
-      return HASH.test(hash) ? hash : undefined;
-    } catch { return undefined; }
+      if (HASH.test(hash)) return hash;
+    } catch { /* counted below: Meko Cloud refuses many files in one minute */ }
+    this.lostLogs++;
+    return undefined;
   }
 
-  /** For a failure that was recorded without its log part. */
+  /** For a failure that was recorded without its log part. An agent may be waiting for its answer, so this never throws. */
   async addLog(f) {
     const r = toRecord(f); const log = await this.keepLog(f);
-    if (log) await this.write({ kind: 'log', rid: `${r.rid}#log`, key: r.key, of: r.rid, log, at: new Date().toISOString(), by: this.by }, `Log part saved for CI failure ${r.key}. ${r.repo} test ${r.test}.`);
-    return log;
+    if (!log) return undefined;
+    try {
+      await this.write({ kind: 'log', rid: `${r.rid}#log`, key: r.key, of: r.rid, log, at: new Date().toISOString(), by: this.by }, `Log part saved for CI failure ${r.key}. ${r.repo} test ${r.test}.`);
+      return log;
+    } catch { this.lostLogs++; return undefined; }
   }
 
   async readLog(hash) {

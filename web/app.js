@@ -132,7 +132,7 @@ function detail(x) {
     h('section', { class: 'block' }, h('h3', {}, 'What Known Red tells an agent about this failure'), h('pre', {}, agentText(x))),
     d.verdict !== 'no_record' && causeBlock(causeOf(f), f),
     h('section', { class: 'block' }, h('h3', {}, 'The error that was matched'), h('pre', {}, f.error)),
-    records.some((r) => r.log) && h('section', { class: 'block' }, h('h3', {}, 'Saved log'), h('p', {}, 'The part of the log about this test is saved in Meko. An agent that looks for the cause of a later failure like this one can read it.')),
+    records.some((r) => r.log) && h('section', { class: 'block' }, h('h3', {}, 'Saved log'), h('p', {}, 'The part of the log about this test is saved in Meko. While no cause is known, an agent that looks into a later failure like this one can read it.')),
     later && h('section', { class: 'block' }, h('h3', {}, 'What happened next'), h('p', {}, later)));
 }
 

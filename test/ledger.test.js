@@ -275,3 +275,12 @@ test('the log text itself never travels with an answer or into a record', async 
   const r = await checkFailure(ledger, { ...mine, excerpt: 'MARKER' });
   assert.doesNotMatch(JSON.stringify([r, meko.rows, meko.turns, await ledger.all()]), /MARKER|excerpt/);
 });
+
+test('a log part whose record cannot be saved costs nothing but the log part', async () => {
+  const meko = fakeMeko(); const ledger = await new Ledger(meko).open(); await ledger.addFailure(f);
+  const call = meko.call;
+  meko.call = async (tool, a) => { if (tool === 'memory_add') throw new Error('too many requests'); return call(tool, a); };
+  assert.equal(await ledger.addLog({ ...f, excerpt: part }), undefined);
+  assert.equal(ledger.lostLogs, 1);
+  assert.match(await ask(ledger, mine), /never proven flaky/);
+});
