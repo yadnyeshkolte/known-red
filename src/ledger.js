@@ -41,6 +41,8 @@ export function toRecord(f) {
   return pick(r, FIELDS.failure);
 }
 
+const PROPOSED = 'Proposed cause '; // how the text of a proposal and of a person's decision starts
+
 export class Ledger {
   constructor(meko, { name = 'ci-failures' } = {}) { this.meko = meko; this.name = name; this.read = new Map(); }
   // by: which agent is writing ("claude-code", "codex"). Unset for imports and the command line.
@@ -96,14 +98,14 @@ export class Ledger {
     if (pr && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr)) throw new Error('The pull request must be a github.com link.');
     const rid = createHash('sha256').update(JSON.stringify([key, text, pr])).digest('hex').slice(0, 8);
     const id = await this.write({ kind: 'proposal', rid, key, repo, test, error, text, pr, at: new Date().toISOString(), by: this.by },
-      `Proposed cause ${rid} for CI failure ${key}. ${text}`, this.caseOf('proposals'));
+      `${PROPOSED}${rid} for CI failure ${key}. ${text}`, this.caseOf('proposals'));
     if (!id) throw new Error('Meko did not save the cause.');
     return rid;
   }
 
   /** Proposals that no person has looked at yet, oldest first. */
   async proposals() {
-    const rows = await this.readAll();
+    const rows = await this.readAll(PROPOSED); // a person is waiting for this list
     const done = new Set(rows.filter((r) => r.kind === 'review').map((r) => r.of));
     return [...new Map(rows.filter((r) => r.kind === 'proposal' && !done.has(r.rid)).map((r) => [r.rid, r])).values()].sort((a, b) => (a.at < b.at ? -1 : 1));
   }
@@ -113,7 +115,7 @@ export class Ledger {
     if (approved) await this.addCause(proposal);
     const at = new Date().toISOString();
     await this.write({ kind: 'review', rid: `${proposal.rid}#${at}`, key: proposal.key, of: proposal.rid, approved, at },
-      `Proposed cause ${proposal.rid} for CI failure ${proposal.key} was ${approved ? 'approved' : 'rejected'} by a person.`, this.caseOf('proposals'));
+      `${PROPOSED}${proposal.rid} for CI failure ${proposal.key} was ${approved ? 'approved' : 'rejected'} by a person.`, this.caseOf('proposals'));
   }
 
   async addCause({ repo, test, error, text, pr, merged, by }) {
@@ -168,11 +170,11 @@ export class Ledger {
     return { failures: join(rows.flatMap((m) => (FIELDS[m.kind] ? [pick(m, FIELDS[m.kind])] : []))).failures, causes };
   }
 
-  /** Neither kind of Meko can list one conversation, so this reads every record. */
-  readAll() { return this.canPage ? this.readPages() : this.readByKey(); }
+  /** Neither kind of Meko can list one conversation, so this reads every record. Meko Cloud needs one call per record, so there it can open only those whose text starts a certain way. */
+  readAll(start = '') { return this.canPage ? this.readPages(start) : this.readByKey(); }
 
-  async readPages() {
-    const list = await this.pages({}, 'memories');
+  async readPages(start) {
+    const list = (await this.pages({}, 'memories')).filter((m) => typeof m.data !== 'string' || m.data.startsWith(start));
     // Records never change once saved, so each one is read only once.
     return pool(list, 8, async (m) => {
       if (!this.read.has(m.id)) this.read.set(m.id, readMeta((await this.ask('memory_get_by_id', { memory_id: m.id })).metadata));

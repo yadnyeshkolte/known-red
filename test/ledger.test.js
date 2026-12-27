@@ -12,14 +12,14 @@ import { saveNote, similarFixes, gaps, replayGaps, question } from '../src/notes
  * and promoting moves a memory out of search, gives it a new id and drops its metadata.
  */
 function fakeMeko({ cloud = true } = {}) {
-  const docs = new Map(); const weak = [];
+  const docs = new Map(); const weak = []; const opened = [];
   let rows = []; const shared = []; const turns = []; const filed = new Set(); let n = 0;
   const page = (list, field, a) => {
     const size = cloud ? Math.min(a.page_size ?? 20, 2) : 20; const at = cloud ? ((a.page ?? 1) - 1) * size : 0;
     return { total: list.length, total_pages: Math.ceil(list.length / size), [field]: list.slice(at, at + size) };
   };
   return {
-    docs, async upload(slot, bytes) { docs.set(slot.key, String(bytes)); },
+    docs, opened, async upload(slot, bytes) { docs.set(slot.key, String(bytes)); },
     shared, turns, get rows() { return rows; }, metaAsText: cloud, can: () => cloud,
     async call(tool, a) {
       if (tool === 'conversation_create') { assert.ok(!('conversation_id' in a), 'Meko Cloud refuses arguments it does not know'); return { id: a.session_id ?? `c${++n}` }; }
@@ -33,7 +33,8 @@ function fakeMeko({ cloud = true } = {}) {
         const row = rows.find((r) => r.id === a.memory_ids[0]); rows = rows.filter((r) => r !== row);
         shared.push({ id: `k${++n}`, data: row.memory, promoted_by_email: 'someone@example.com' }); return {};
       }
-      if (tool === 'memory_get_all') return a.promoted ? page(shared, 'promoted_memories', a) : page(rows, 'memories', a); // run_id is ignored here, as in the real one
+      if (tool === 'memory_get_all') return a.promoted ? page(shared, 'promoted_memories', a) : page(rows.map((r) => ({ id: r.id, data: r.memory })), 'memories', a); // run_id is ignored here, as in the real one
+      if (tool === 'memory_get_by_id') opened.push(a.memory_id);
       if (tool === 'memory_get_by_id') return rows.find((r) => r.id === a.memory_id);
       const hits = (q) => [...docs.values()].filter((d) => d.startsWith(`# ${q}`)).map((d) => ({ chunk_text: d }));
       if (tool === 'knowledgebase_upload_document') return { key: a.content_hash, already_uploaded: docs.has(a.content_hash) };
@@ -215,4 +216,12 @@ test('similar fixes never show a raw record', async () => {
   await saveNote(ledger, cause, { every: 1 }); await ledger.addCause(cause);
   const { notes } = await similarFixes(ledger, f);
   assert.equal(notes.length, 1); assert.doesNotMatch(notes[0], /Record: /);
+});
+
+test('listing what waits for approval opens only the proposals and decisions', async () => {
+  const meko = fakeMeko(); const ledger = await new Ledger(meko).open();
+  for (let i = 0; i < 5; i++) await ledger.addFailure({ ...f, test: `Test${i}` });
+  await ledger.propose({ ...f, text: 'It reads the clock twice.' });
+  assert.equal((await new Ledger(meko).open().then((l) => l.proposals())).length, 1);
+  assert.equal(meko.opened.length, 1);
 });
