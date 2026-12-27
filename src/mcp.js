@@ -7,7 +7,7 @@ const str = (description) => ({ type: 'string', description });
 export const TOOLS = [
   {
     name: 'check_failed_run',
-    description: 'Call this before changing code for a red CI check. Says whether each failed test already failed the same way on another branch, and what to do next. "Seen before" means rerun once, never ignore.',
+    description: 'Call this before changing code for a red CI check. Says whether each failed test already failed the same way on another branch, or on main before this commit, and what to do next. "Seen before" means rerun once, never ignore.',
     inputSchema: { type: 'object', properties: { run_url: str('Link to the failed GitHub Actions run') }, required: ['run_url'] },
   },
   {

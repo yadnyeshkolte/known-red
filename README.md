@@ -12,8 +12,8 @@ From one log, a coding agent has to guess whether it caused a failure. Known Red
 
 | Answer | When | What the agent is told |
 |---|---|---|
-| **Seen before** | Same repo, same test, same error on another branch, and a rerun of that same commit passed | Rerun once. If it goes red again, it is yours. |
-| **Main is broken** | Two commits on main failed the same way in the last 7 days, and no rerun has passed since | Check main before you change your code. |
+| **Seen before** | Same repo, same test, same error on another branch (or on main before this commit), and a rerun of that same commit passed | Rerun once. If it goes red again, it is yours. |
+| **Main is broken** | Two commits on main failed the same way in the last 7 days, and no rerun has passed since | Check main before you change your code. If you are on main: look at the first failing commit, which it names. |
 | **Not proven flaky** | It failed the same way elsewhere, but no rerun ever passed | It could be real. Investigate it as yours. |
 | **Red again** | This commit was already rerun | It is yours. |
 | **No earlier record** | Nothing matches exactly | That proves nothing either way. Judge it from the log and your change. |
@@ -86,7 +86,7 @@ The loop that makes it better over time: one agent is told "rerun once", the rer
 
 What this does not show:
 
-- The 27 flaky cases were chosen because the same test had failed on another branch before. Of all 50 proven flaky jobs in the data, 16 get "seen before" and 28 have no earlier record at all.
+- The 27 flaky cases were chosen because the same test had failed on another branch before. Of all 50 proven flaky jobs in the data, 16 get "seen before" and 27 have no earlier record at all.
 - 12 real failures is a small number. They were labelled by reading each fix, with no second reviewer. Only 2 had failed the same way on another branch before, so the risky case is barely tested.
 - This is not a blind test. The log reader was corrected while looking at these same failures, which moved the result from 15 to 16.
 - The replay treats a rerun result as known from the moment its run started. In real use it is known a little later.
@@ -150,7 +150,8 @@ What this does not show:
 
 ## Limits
 
-- It reads Go, Vitest, Jest and pytest logs from GitHub Actions.
+- It reads logs from GitHub Actions for Go, Vitest, Jest, Node's own test runner, pytest and Python's unittest. A failed build without a failed test has to be read by hand.
+- An earlier failure on your own feature branch is never used as evidence, because it may be your own break.
 - "Same error" means the same first 24 words after removing numbers, file paths and line references. So "got 5, want 6" and "got 7, want 8" count as the same error.
 - Meko Cloud says a member's search covers only their own memories (we have not tested this with two members). Agents that share one key share everything. Teammates with separate keys share the causes, not yet the failure records.
 - Meko's free plan has a lifetime limit on searches. A check uses one search for each distinct failed test.

@@ -65,6 +65,15 @@ export const VERDICTS = {
     advice: 'This proves nothing either way. Judge it from the log and your change.',
   },
 };
+// The same verdicts for a commit on main, where the earlier failures are on main too.
+const ON_MAIN = {
+  seen_before: { title: 'Seen before on main' },
+  main_broken: {
+    title: 'Main was already failing this way',
+    advice: 'Look at the first failing commit before you change what this commit did. It still has to be fixed.',
+  },
+  seen_unproven: { title: 'Seen before on main, never proven flaky' },
+};
 // From "most likely yours" to "least likely yours". A run is only as excusable as its worst test.
 const ORDER = ['failed_again', 'no_record', 'seen_unproven', 'main_broken', 'seen_before'];
 
@@ -74,23 +83,31 @@ const ORDER = ['failed_again', 'no_record', 'seen_unproven', 'main_broken', 'see
  */
 export function decide(failure, records) {
   const all = records.filter((r) => sameFailure(failure, r));
-  const earlier = all
-    .filter((r) => r.at < failure.at && r.branch !== failure.branch && r.sha !== failure.sha)
-    .sort((a, b) => (a.at < b.at ? 1 : -1));
-  const done = (verdict, reason) => ({ verdict, reason, ...VERDICTS[verdict], earlier, ignored: records.length - all.length });
+  const before = all.filter((r) => r.at < failure.at && r.sha !== failure.sha).sort((a, b) => (a.at < b.at ? 1 : -1));
+  const elsewhere = before.filter((r) => r.branch !== failure.branch);
+  // An earlier failure on the same branch may be the author's own break. On main it is not: it was there before this commit.
+  const onMain = !elsewhere.length && isMain(failure.branch);
+  const earlier = onMain ? before : elsewhere;
+  const done = (verdict, reason) => ({ verdict, reason, ...VERDICTS[verdict], ...(onMain && ON_MAIN[verdict]), earlier, ignored: records.length - all.length });
 
   if ((failure.attempt ?? 1) > 1) return done('failed_again', `This is attempt ${failure.attempt} on the same commit and the test still fails.`);
   if (!normalise(failure.error)) return done('no_record', 'The log has no error text for this test, so it cannot be matched exactly.');
-  if (!earlier.length) return done('no_record', 'No other branch has failed with this test and this error.');
+  if (!earlier.length) return done('no_record', `No other branch${onMain ? ' and no earlier commit on main' : ''} has failed with this test and this error.`);
 
   const proofs = earlier.filter((r) => r.outcome === 'passed_on_rerun');
   const lastProof = proofs[0]?.at ?? '';
   const recent = Date.parse(failure.at) - 7 * 864e5; // a break on main that is older than a week has most likely been fixed
   const mainSince = new Set(earlier.filter((r) => isMain(r.branch) && Date.parse(r.at) >= recent && r.outcome !== 'passed_on_rerun' && r.at > lastProof).map((r) => r.sha));
+  if (mainSince.size >= 2 && onMain) {
+    const first = earlier.filter((r) => r.at > lastProof).reduce((a, r) => (Date.parse(a.at) - Date.parse(r.at) <= 7 * 864e5 ? r : a)); // back in time, until a week without this failure
+    const commits = new Set(earlier.filter((r) => r.at >= first.at).map((r) => r.sha)).size;
+    return done('main_broken', `${commits} earlier commits on main failed with this test and this error. The first one on record is ${first.sha.slice(0, 7)}, on ${first.at.slice(0, 10)}. No later rerun has passed.`);
+  }
   if (mainSince.size >= 2) return done('main_broken', `${mainSince.size} commits on main failed with this test and this error in the last 7 days, and no later rerun has passed.`);
 
   const branches = new Set(earlier.map((r) => r.branch)).size;
-  const where = `${branches} other ${branches === 1 ? 'branch' : 'branches'}`;
+  const commits = new Set(earlier.map((r) => r.sha)).size;
+  const where = onMain ? `${commits} earlier ${commits === 1 ? 'commit' : 'commits'} on main` : `${branches} other ${branches === 1 ? 'branch' : 'branches'}`;
   if (proofs.length) {
     return done('seen_before', `The same test failed with the same error on ${where}. ${proofs.length === 1 ? 'Once' : `${proofs.length} times`}, a rerun of the same commit passed.`);
   }

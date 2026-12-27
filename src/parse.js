@@ -1,4 +1,4 @@
-// Finds failed tests and their error in a CI log. Knows Go, Vitest and Jest, and pytest. Runs in the browser too.
+// Finds failed tests and their error in a CI log. Knows Go, Vitest, Jest, Node's own test runner, pytest and unittest. Runs in the browser too.
 import { normalise } from './match.js';
 
 const GO_FAIL = /^\s*--- FAIL: (\S+)/;
@@ -10,6 +10,10 @@ const JEST_TEST = /^\s*● (?!Console$)(\S.*?)\s*$/;
 const PY_FAIL = /^FAILED (\S+::\S+)(?: - (.+))?$/;
 const PY_START = /^=+ test session starts.* =+$/;
 const PY_END = /^=+ .*\b(?:passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?|no tests ran)\b.* in [\d.]+s(?: \([\d:]+\))? =+$/;
+const TAP_FAIL = /^( *)not ok \d+ - (.+?)\s*$/;
+const TAP_NAME = /^( *)# Subtest: (.+?)\s*$/;
+const SPEC_FILE = /^\s*test at (.+?):\d+:\d+\s*$/;
+const UNIT_FAIL = /^(?:FAIL|ERROR): (\S+) \((\S+)\)(.*)$/;
 const TELLS = /Error:|error|expected|want|got|panic|Timeout|timed out|_test\.go:\d+: \S/;
 const NOISE = /^(?:Error Trace:|Test:|=== |--- |⎯)/;
 const SKIP = new Set(['TestMain', 'Test', 'TestCRISuite']);
@@ -124,11 +128,73 @@ function pytestErrors(lines) {
   return new Map((paired && depth === 0 && outer.length ? outer : found).map((f) => [f.test, f.error]));
 }
 
+/** The path inside the repo. GitHub checks a repo out under work/<repo>/<repo>, or D:\\a\\<repo>\\<repo> on Windows. */
+const inRepo = (path) => path.replace(/\\+/g, '/').replace(/^(?:file:\/\/)?(?:.*\/work|[A-Za-z]:\/a)\/([^/]+)\/\1\//, '');
+
+/** Reads `error:` from the details under a failed TAP test: plain, quoted, or a block of lines. */
+function tapError(lines) {
+  const i = lines.findIndex((l) => /^\s*error: /.test(l));
+  if (i < 0) return '';
+  const text = lines[i].replace(/^\s*error: /, '').trim();
+  if (/^[|>][-+]?$/.test(text)) {
+    const depth = lines[i].search(/\S/); const block = [];
+    for (const l of lines.slice(i + 1)) { if (l.trim() && l.search(/\S/) <= depth) break; if (l.trim()) block.push(l.trim()); }
+    return tidy(block[0]?.endsWith(':') && block[1] ? `${block[0]} ${block[1]}` : block[0] ?? '');
+  }
+  return tidy(/^'.*'$/.test(text) ? text.slice(1, -1).replaceAll("''", "'") : /^".*"$/.test(text) ? text.slice(1, -1).replace(/\\(["\\])/g, '$1') : text);
+}
+
+/** Node's test runner. It prints TAP or, in newer versions, a list called "failing tests" at the end. The number changes from run to run. */
+function nodeErrors(lines) {
+  const found = new Map(); const parents = [];
+  lines.forEach((line, i) => {
+    const open = line.match(TAP_NAME);
+    if (open) { const d = open[1].length / 4; parents.length = d; parents[d] = open[2]; return; }
+    const m = line.match(TAP_FAIL);
+    if (m && /^\s*---\s*$/.test(lines[i + 1] ?? '') && !/ # (?:SKIP|TODO)\b/i.test(m[2])) {
+      let end = i + 2;
+      while (end < lines.length && end < i + 80 && !/^\s*\.\.\.\s*$/.test(lines[end])) end++;
+      const info = lines.slice(i + 2, end);
+      if (info.some((l) => /failureType: 'subtestsFailed'/.test(l))) return; // the subtest is reported on its own
+      const file = info.map((l) => l.match(/^\s*location: '(.+?):\d+:\d+'/)?.[1]).find(Boolean);
+      found.set([file && inRepo(file), ...parents.slice(0, m[1].length / 4), m[2]].filter(Boolean).join(' > '), tapError(info));
+      return;
+    }
+    const file = line.match(SPEC_FILE)?.[1]; const name = file && lines[i + 1]?.match(/^\s*✖ (.+?) \([\d.]+ms\)\s*$/)?.[1];
+    if (!name) return;
+    let end = i + 2;
+    while (end < lines.length && end < i + 20 && !SPEC_FILE.test(lines[end])) end++;
+    found.set(`${inRepo(file)} > ${name}`, tidy(lines.slice(i + 2, end).find((l) => l.trim()) ?? ''));
+  });
+  return found;
+}
+
+/**
+ * Python's unittest: a line of "=", then "FAIL: name (place)", then the traceback. "AssertionError: 1 != 2" says little once
+ * the numbers are gone, so the line of code that failed is part of the error.
+ */
+function unittestErrors(lines) {
+  const found = new Map();
+  lines.forEach((line, i) => {
+    const m = /^={70}$/.test(lines[i - 1] ?? '') && line.match(UNIT_FAIL);
+    if (!m) return;
+    let end = i + 1;
+    while (end < lines.length && !/^={70}$/.test(lines[end]) && !/^Ran \d+ tests? in /.test(lines[end])) end++;
+    const block = lines.slice(i + 1, end); const at = block.findLastIndex((l) => /^Traceback \(most recent call last\):/.test(l));
+    const stop = at < 0 ? -1 : block.findIndex((l, n) => n > at && /^\S/.test(l));
+    const file = stop < 0 ? -1 : block.findLastIndex((l, n) => n > at && n < stop && /^  File "/.test(l));
+    const code = file < 0 ? '' : block[file + 1]?.trim() ?? '';
+    const place = m[2] === m[1] || m[2].endsWith(`.${m[1]}`) ? m[2] : `${m[2]}.${m[1]}`; // Python before 3.11 leaves the test's name out
+    found.set(place + m[3], stop < 0 ? '' : tidy(`${block[stop]}${code && !/^File "/.test(code) ? ` in ${code}` : ''}`));
+  });
+  return found;
+}
+
 /** @returns {{test:string,error:string}[]} parent Go tests are dropped when a subtest failed. */
 export function parseLog(log) {
   const lines = clean(log);
   const go = goErrors(lines);
   const names = [...go.keys()];
   for (const n of names) if (SKIP.has(n) || names.some((k) => k.startsWith(`${n}/`))) go.delete(n);
-  return [...go, ...vitestErrors(lines), ...jestErrors(lines), ...pytestErrors(lines)].map(([test, error]) => ({ test, error }));
+  return [...go, ...vitestErrors(lines), ...jestErrors(lines), ...nodeErrors(lines), ...pytestErrors(lines), ...unittestErrors(lines)].map(([test, error]) => ({ test, error }));
 }

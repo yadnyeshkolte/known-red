@@ -67,7 +67,7 @@ const runOf = (f, text) => h('a', { href: runLink(f), target: '_blank', rel: 'no
 
 /** The failure on the first page: a short name, then the most passing reruns, then the most branches. */
 function example() {
-  return items.filter((x) => x.d.verdict === 'seen_before' && x.f.test.length <= 40)
+  return items.filter((x) => x.d.verdict === 'seen_before' && x.f.test.length <= 40 && x.d.earlier[0].branch !== x.f.branch) // the story needs two branches
     .sort((a, b) => passes(b.d) - passes(a.d) || branches(b.d.earlier) - branches(a.d.earlier))[0];
 }
 
@@ -98,7 +98,7 @@ function branchMap(f, d, level = 'h3') {
     h(level, {}, 'Where this exact failure has been'),
     h('div', { class: 'map' },
       h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'red' }), 'Failed'), h('span', {}, h('i', { class: 'red' }), h('i', { class: 'join', style: { marginInline: '-.45rem' } }), h('i', { class: 'green' }), 'Failed, then the same commit passed on a rerun')),
-      h('ul', {}, lane(f.branch, [mark(f, true)], true), shown.map(([name, rows]) => lane(name, once(rows).map((r) => mark(r))))),
+      h('ul', {}, lane(lanes.has(f.branch) ? `${f.branch}, this commit` : f.branch, [mark(f, true)], true), shown.map(([name, rows]) => lane(name === f.branch ? `${name}, earlier commits` : name, once(rows).map((r) => mark(r))))),
       d.earlier.length > 0 && h('div', { class: 'axis' }, h('span'), h('div', {}, h('span', {}, day.format(start)), h('span', {}, day.format(end)))),
       lanes.size > shown.length && h('p', { class: 'quiet' }, `${plural(lanes.size - shown.length, 'more branch', 'more branches')} in the table below.`)),
     d.earlier.length > 0 && h('details', {}, h('summary', {}, 'Show as a table'), h('div', { class: 'scroll' }, h('table', {},

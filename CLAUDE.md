@@ -7,6 +7,7 @@ Tells a coding agent whether a red CI check already failed the same way on anoth
 - Public copy: https://known-red.pages.dev (Cloudflare Pages). `node src/cli.js build` writes `dist/` from Meko Cloud, then `npx wrangler pages deploy dist --project-name known-red --branch main`.
 - Rules that must stay true:
   - "Seen before" needs the same repo, test and error, and a rerun of the same commit that passed.
+  - Earlier failures on the same branch count only on main. On a feature branch they may be the author's own break.
   - It means "rerun once", never "ignore".
   - If any failed job cannot be read, the run counts as yours.
 - Each distinct failure has its own Meko conversation ids (`caseOf`), one for records and one for answers. A search over the whole datapack loses exact matches behind lookalikes.

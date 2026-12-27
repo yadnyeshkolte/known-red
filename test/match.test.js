@@ -59,6 +59,23 @@ test('main is broken after two red commits with no later pass', () => {
   assert.equal(verdict([...main, rec({ outcome: 'passed_on_rerun', at: '2026-12-07' })]), 'seen_before');
 });
 
+test('on main, earlier commits on main count, so a project without branches gets an answer too', () => {
+  const head = { ...now, branch: 'main' }; const red = (n) => rec({ branch: 'main', sha: `commit${n}`, at: `2026-12-0${n}` });
+  const d = decide(head, [red(5), red(6), red(7)]);
+  assert.equal(d.verdict, 'main_broken'); assert.equal(d.title, 'Main was already failing this way');
+  assert.match(d.reason, /^3 earlier commits on main .* commit5, on 2026-12-05/);
+  assert.equal(verdict([red(5)], head), 'seen_unproven', 'one red commit does not make main broken');
+  assert.equal(verdict([rec({ branch: 'main', sha: 'x', outcome: 'passed_on_rerun' })], head), 'seen_before');
+  assert.equal(verdict([red(5), red(6)], { ...head, attempt: 2 }), 'failed_again');
+  assert.doesNotMatch(d.title + d.advice + d.reason, /another branch|other branch/);
+});
+
+test('on main, an old break that ended is not counted as the start of this one', () => {
+  const at = (sha, day) => rec({ branch: 'main', sha, at: day });
+  const d = decide({ ...now, branch: 'main' }, [at('oldbreak', '2026-10-01'), at('newbreak', '2026-12-05'), at('second1', '2026-12-08')]);
+  assert.match(d.reason, /^2 earlier commits .* newbrea, on 2026-12-05/);
+});
+
 test('red again after a rerun is yours, whatever the history says', () => {
   assert.equal(verdict([rec({ outcome: 'passed_on_rerun' })], { ...now, attempt: 2 }), 'failed_again');
 });

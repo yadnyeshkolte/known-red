@@ -78,3 +78,44 @@ test('pytest: when starts and ends do not pair up, every name is kept', () => {
   assert.deepEqual(names(START, START, 'FAILED in.py::test_in - x', 'FAILED out.py::test_out - y', end(1)), ['in.py::test_in', 'out.py::test_out']);
   assert.deepEqual(names(START, end(1), 'FAILED out.py::test_out - y', end(1)), ['out.py::test_out']);
 });
+
+const tap = (n, name, ...info) => [`# Subtest: ${name}`, `not ok ${n} - ${name}`, '  ---', '  duration_ms: 2.1', "  type: 'test'", ...info.map((l) => `  ${l}`), '  ...'];
+const AT = "location: '/home/runner/work/app/app/test/restart.test.js:16:1'";
+test('node: the test number and line are left out, so the same failure has the same name in every run', () => {
+  const read = (n) => parseLog(log(...tap(n, 'resumes after a kill', AT, `error: "ENOENT: no such file, open '/tmp/x-${n}/calls'"`), 'ok 30 - other'));
+  assert.deepEqual(read(15), [{ test: 'test/restart.test.js > resumes after a kill', error: "ENOENT: no such file, open '/tmp/x-15/calls'" }]);
+  assert.equal(read(20)[0].test, read(15)[0].test);
+});
+
+test('node: quotes and blocks of text in the error are read, skipped and todo tests are not failures', () => {
+  const error = (...l) => parseLog(log(...tap(1, 'a', AT, ...l)))[0].error;
+  assert.equal(error("error: 'it''s late'"), "it's late");
+  assert.equal(error('error: |-', '  Expected values to be equal:', '  ', '  1 !== 2', "code: 'X'"), 'Expected values to be equal: 1 !== 2');
+  assert.deepEqual(parseLog(log(...tap(1, 'later # TODO', AT, "error: 'x'"))), []);
+});
+
+test('node: a subtest is named with its parent, and the parent is not a second failure', () => {
+  const inner = tap(1, 'child', AT, "error: 'boom'").map((l) => `    ${l}`);
+  const r = parseLog(log('# Subtest: parent', ...inner, '    1..1', 'not ok 1 - parent', '  ---', "  failureType: 'subtestsFailed'", "  error: '1 subtest failed'", '  ...'));
+  assert.deepEqual(r, [{ test: 'test/restart.test.js > parent > child', error: 'boom' }]);
+});
+
+test('node: the list of failing tests that newer versions print', () => {
+  const r = parseLog(log('✖ adds (1.2ms)', 'ℹ fail 1', '✖ failing tests:', '', 'test at test/sum.test.js:4:1', '✖ adds (1.2ms)', '  AssertionError [ERR_ASSERTION]: 1 == 2', '      at TestContext.<anonymous> (file:///x.js:5:10)'));
+  assert.deepEqual(r, [{ test: 'test/sum.test.js > adds', error: 'AssertionError [ERR_ASSERTION]: 1 == 2' }]);
+});
+
+const LINE = '='.repeat(70); const DASH = '-'.repeat(70);
+const unit = (head, ...trace) => parseLog(log(LINE, head, DASH, ...trace, '', DASH, 'Ran 66 tests in 8.924s', '', 'FAILED (failures=1)'));
+const TRACE = ['Traceback (most recent call last):', '  File "/home/runner/work/app/app/tests/test_stop.py", line 163, in test_stop', '    self.assertEqual(worker.wait(5), -9)', '    ~~~~~~~~~~~~~~~~^^^^', 'AssertionError: 1 != -9'];
+test('unittest: the line of code is part of the error, because two different numbers alone say nothing', () => {
+  const want = [{ test: 'test_stop.StopTest.test_stop', error: 'AssertionError: 1 != -9 in self.assertEqual(worker.wait(5), -9)' }];
+  assert.deepEqual(unit('FAIL: test_stop (test_stop.StopTest.test_stop)', ...TRACE), want);
+  assert.deepEqual(unit('FAIL: test_stop (test_stop.StopTest)', ...TRACE), want, 'Python before 3.11');
+});
+
+test('unittest: the last error of a chain counts, and a line that only looks like a failure does not', () => {
+  const r = unit('ERROR: test_b (m.C.test_b)', 'Traceback (most recent call last):', '  File "a.py", line 1, in f', '    one()', 'KeyError: 1', '', 'During handling of the above exception, another exception occurred:', '', 'Traceback (most recent call last):', '  File "a.py", line 9, in g', '    two()', 'ValueError: bad');
+  assert.deepEqual(r, [{ test: 'm.C.test_b', error: 'ValueError: bad in two()' }]);
+  assert.deepEqual(parseLog(log('FAIL: something (else)', 'boom')), []);
+});
