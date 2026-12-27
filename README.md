@@ -2,11 +2,27 @@
 
 **A CI check goes red. Is it your change, or was it already red somewhere else?**
 
-From one log, a coding agent has to guess whether it caused a failure. Known Red gives agents a shared memory of failed checks in [Meko](https://mekodata.ai). Before an agent touches the code, it asks whether the same test already failed the same way on another branch, and gets one clear instruction.
+Known Red is a shared memory of failed checks for coding agents, kept in [Meko](https://mekodata.ai). Before an agent touches the code, it asks whether the same test already failed the same way on another branch, and gets one clear instruction.
+
+**When the memory had a useful record, Codex needed 18 steps instead of 57, and 37% fewer tokens.** That is the total over 18 real failures. Without a record, asking costs extra: [both halves are here](#does-it-work).
 
 **[Open the live demo](https://known-red.pages.dev)**. It is a read-only copy of the history in Meko Cloud. You can paste a failed log there, and it is checked in your browser.
 
 [![The first page: a failure that was seen before, with a map of the branches it was seen on](docs/dashboard.png)](https://known-red.pages.dev)
+
+The failure in the picture is real, and it is from Meko's own project. On 24 November the test failed on one branch. It had already failed the same way on seven others, and four of those runs had passed on a rerun with no code change.
+
+### For judges
+
+Built for ContextCon, theme 02, Never Solve It Twice. Here the "ticket" is a failed CI check.
+
+| Criterion | What to look at | Proof |
+|---|---|---|
+| Use of Meko | Memory, shared memory, knowledge base, artifacts, self-learning, conversations and traces | [What each part holds](#how-it-uses-meko), [`src/ledger.js`](src/ledger.js), [`src/notes.js`](src/notes.js) |
+| Impact and usefulness | 303 real failures from four public projects, none made up | [Browse them](https://known-red.pages.dev/#/failures), [`data/`](data) |
+| Technical execution | Tests on every push, and a replay that needs no key | [Test runs](https://github.com/yadnyeshkolte/known-red/actions), [`test/`](test), [`eval/`](eval) |
+| Innovation | A rerun of the same commit is the proof, and a person approves every cause before agents see it | [The rules](src/match.js), [the answers](#the-answers) |
+| Presentation | What works, what does not, and by how much | [Test results](docs/RESULTS.md), [limits](#limits) |
 
 ## The answers
 
@@ -78,77 +94,17 @@ The loop that makes it better over time: one agent is told "rerun once", the rer
 
 ## Does it work?
 
-`npm run eval` replays real failures in time order. Each one only sees failures that started before it.
+It helps when it has a record, and costs extra when it has none. Three tests, all on real public CI failures:
 
-| | Seen before | Main is broken | Not proven flaky | No earlier record |
-|---|---|---|---|---|
-| 27 flaky failures (same commit went red, then green) | **16** | 2 | 4 | 5 |
-| 12 real failures (fixed by a code or test change) | **0** | 1 | 1 | 10 |
+| Test | Result |
+|---|---|
+| **Replay of 39 failures** in time order. Each one sees only what failed before it | 16 of 27 flaky failures get "Seen before". **0 of 12 real failures do** |
+| **Codex on 38 of them**, once from scratch and once with Known Red, 76 runs | 18 failures with a useful record: **57 steps became 18, 37% fewer tokens, 31% less time**. 20 others: 64% more tokens, 29% more time. All 38 together: no clear saving |
+| **Claude Sonnet's next step** on 39 failures, then on 44 new ones | It helped where there was a record. Where there was none it made answers slightly worse, so **both rounds missed the rule we had set before the run**. We changed the "No earlier record" message after the first |
 
-What this does not show:
+So it pays off where the same failures keep coming back. In our data, 27 of the 50 jobs that GitHub proves flaky had no earlier record. The samples are small.
 
-- The 27 flaky cases were chosen because the same test had failed on another branch before. Of all 50 proven flaky jobs in the data, 16 get "seen before" and 27 have no earlier record at all.
-- 12 real failures is a small number. They were labelled by reading each fix, with no second reviewer. Only 2 had failed the same way on another branch before, so the risky case is barely tested.
-- This is not a blind test. The log reader was corrected while looking at these same failures, which moved the result from 15 to 16.
-- The replay treats a rerun result as known from the moment its run started. In real use it is known a little later.
-- We have not measured whether agents using this version write fewer wrong fixes.
-- A fix note starts with the failure's own test name and error, so finding it again for the same failure is expected. Whether notes help with a different failure is not measured.
-
-### Does it help an agent?
-
-Partly. We asked Claude Sonnet 5.6 for its next step on the same 39 failures, twice without Known Red and twice with the exact text it returns. For a flaky failure, a good next step is to rerun or to look at main. For a real one, it is not.
-
-| Rerun or check main, both runs together | Without | With Known Red |
-|---|---|---|
-| 18 flaky failures where it answers "seen before" or "main is broken" | 29 of 36 | **36 of 36** |
-| 9 flaky failures where it has no proof | 14 of 18 | **10 of 18** |
-| 11 real failures (lower is better) | 1 of 22 | **0 of 22** |
-
-**By the rule we set before the run, this is a fail:** the tool was not allowed to make agents worse on the failures it cannot help with, and it did. The drop came from "No earlier record", which said "Treat it as yours". Agents read missing history as a sign that the failure was real.
-
-One real failure was left out before the run, because main itself was broken at the time. This was one question and one reply per case, with no code edited. No agent chose to change code for a flaky failure, with or without the tool, so it says nothing about wrong fixes.
-
-**So we changed that message and tested it on 44 new failures.** They come from 19 public projects that are not in the tool's data, and none has an earlier record. Each was asked once per column.
-
-| Rerun or check main | Without | Old message | New message |
-|---|---|---|---|
-| 22 flaky failures (higher is better) | 20 | 15 | **18** |
-| 22 real failures (lower is better) | **0** | 1 | 1 |
-
-**The new message also missed our rule, by one case:** it had to do no worse than no tool on the real failures. We use it anyway, because it did better than the old one on flaky failures and the same on real ones. With one reply per case, gaps this small can be luck. In these tests Known Red helped agents when it had a record, and did not help when it had none.
-
-### Does it save an agent work?
-
-Yes when it has a useful record: a rerun that passed, or main broken the same way. Without one, it adds work.
-
-We gave Codex (gpt-6.3-astra) 38 of the same failures as real tasks: the source, the branch's changes, the full log, and the question "rerun, check main, or change the code?". Each was done once from scratch and once with Known Red connected, 76 runs in all.
-
-| | Good next step, from scratch | Good next step, with Known Red | Steps | Tokens | Time |
-|---|---|---|---|---|---|
-| 18 flaky failures with a useful record | 17 | 18 | 57 → **18** | **37% fewer** | **31% less** |
-| 20 others: 9 flaky without proof, 11 real | 17 | 17 | 47 → **79** | **64% more** | **29% more** |
-| All 38 | 34 | 35 | 104 → 97 | 9% more | 1% less |
-
-With a useful record the agent made one call and answered, typically in 13 seconds instead of 18. Without one it asked, got nothing it could act on, and then did the normal work as well. **Over all 38 there was no clear saving.** It pays off where the same failures keep coming back and somebody's rerun result was recorded.
-
-Before the run we set five rules, and it met all five:
-
-1. With a useful record: at least as many good next steps as without the tool.
-2. With a useful record: fewer tokens in at least 13 of the 18 cases (it was 17), and in the middle case.
-3. With a useful record: less time in the middle case.
-4. Flaky without proof: at most one good next step fewer.
-5. Real failures: no more wrong next steps.
-
-None of these limited the extra cost on the other 20, so we show it here. `node eval/codex.js` prints this table from the 76 runs in `eval/codex.json`.
-
-What this does not show:
-
-- The test ran before log parts were saved, so it says nothing about them.
-- We timed the decision, not getting to a green check. Nothing was rerun or edited.
-- The 18 failures come from 10 different tests in four projects. It was one model and one run per case, on failures we had worked with before.
-- Tokens are input plus output, and most of the input was cached, which is cheaper. Without the cached part it is 15% fewer with a useful record and 9% more on the others.
-- Meko ran on the same computer, and GitHub's answers came from saved copies. There were no fix notes in the memory, so searching for similar fixes could only cost time.
-- An earlier trial of 2 failures (6 runs) asked for the root cause instead. Known Red saved no time there, and tokens went down in one case and up in the other. We changed the question after seeing that.
+[Every table, rule and weakness](docs/RESULTS.md). You can print the first two yourself, without a key: `npm run eval` and `node eval/codex.js`.
 
 ## Limits
 
