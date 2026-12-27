@@ -5,6 +5,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRun } from './check.js';
 import { replay } from '../eval/run.js';
+import { sums } from '../eval/codex.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const LIB = new Set(['match.js', 'parse.js', 'report.js']); // the rules and the agent's text, shared with the browser
@@ -15,8 +16,9 @@ const json = async (p) => JSON.parse(await readFile(join(ROOT, p), 'utf8'));
 
 export async function snapshot(ledger, live) {
   const { failures, causes } = await ledger.all();
+  const agents = sums(await json('eval/codex.json'));
   const test = replay(await json('data/failures.json'), await json('eval/cases.json')).map(({ truth, verdict }) => ({ truth, verdict }));
-  return { live, engine: ledger.engine, taken: new Date().toISOString(), failures, causes, test };
+  return { live, engine: ledger.engine, taken: new Date().toISOString(), failures, causes, test, agents };
 }
 
 export async function build(ledger) {

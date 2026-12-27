@@ -266,3 +266,10 @@ button.link { min-height: 2.75rem; padding: 0; border: 0; background: none; colo
 }
 @keyframes draw-down { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 @keyframes draw-up { from { clip-path: inset(100% -12px -12px -12px); } to { clip-path: inset(-12px); } }
+.scroll:has(.agents) { margin: 1rem 0; }
+.agents :is(th, td) { padding: .6rem 1rem; }
+.agents tbody th { font-weight: 600; }
+@media (max-width: 560px) {
+  .agents { font-size: .8125rem; }
+  .agents :is(th, td) { padding: .5rem .35rem; }
+}
