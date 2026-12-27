@@ -284,3 +284,10 @@ test('a log part whose record cannot be saved costs nothing but the log part', a
   assert.equal(ledger.lostLogs, 1);
   assert.match(await ask(ledger, mine), /never proven flaky/);
 });
+
+test('the newest saved logs are listed first, one for each commit', () => {
+  const e = (sha, day, log) => ({ sha, at: `2026-12-${day}`, branch: `b${day}`, log });
+  const text = report({ results: [{ title: 't', reason: '', failure: f, earlier: [e('a', '09', 'L9'), e('b', '08', 'L8'), e('c', '07'), e('d', '06', 'L6'), e('a', '05', 'L5')] }], unread: [], red: ['x'], answer: null });
+  assert.deepEqual(text.match(/L\d/g), ['L9', 'L8', 'L6']);
+});
+

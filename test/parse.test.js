@@ -144,3 +144,30 @@ test('log part: the block of a JavaScript or Python test', () => {
   assert.match(py, /def test_b[^]*assert 1 == 2/);
   assert.doesNotMatch(py, /not mine/);
 });
+
+const SPEC = ['▶ login', '  ✖ rejects (5.62ms)', '✖ login (6.3ms)', '▶ signup', '  ✖ rejects (0.26ms)', '✖ signup (0.3ms)', '✖ failing tests:', '',
+  'test at a.test.js:3:23', '✖ rejects (5.62ms)', '  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:', '  ', '    assert.ok(enabled)', '  ', '      at Test.run (node:internal)', '',
+  'test at a.test.js:4:24', '✖ rejects (0.26ms)', '  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:', '  ', '    assert.ok(tokenValid)', '  ', '      at Test.run (node:internal)'];
+
+test('node list: the suite and the failed assertion keep two failures apart', () => {
+  assert.deepEqual(parseLog(log(...SPEC)), [
+    { test: 'a.test.js > login > rejects', error: 'AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value: assert.ok(enabled)' },
+    { test: 'a.test.js > signup > rejects', error: 'AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value: assert.ok(tokenValid)' }]);
+  const p = partOf('a.test.js > signup > rejects', ...SPEC);
+  assert.match(p, /tokenValid/);
+  assert.doesNotMatch(p, /enabled/);
+});
+
+test('a line that only looks like a subtest does not stop the reader', () => {
+  assert.equal(parseLog(log('  # Subtest: odd', '            # Subtest: too deep', '--- FAIL: TestA (1s)', '    a_test.go:4: got 1, want 2')).length, 1);
+});
+
+test('log part: tests with the same last name in other files or classes are not mixed up', () => {
+  const js = [' FAIL  a.spec.ts > s > get', 'Error: one', ' FAIL  b.spec.ts > s > get', 'Error: two'];
+  assert.match(partOf('b.spec.ts > s > get', ...js), /two/);
+  assert.doesNotMatch(partOf('b.spec.ts > s > get', ...js), /one/);
+  const py = ['______ TestA.test_get ______', 'tests/x.py:3: one', '______ TestB.test_get ______', 'tests/x.py:9: two', '______ TestB.test_get ______', 'tests/y.py:9: three'];
+  assert.match(partOf('tests/x.py::TestB::test_get', ...py), /two/);
+  assert.match(partOf('tests/y.py::TestB::test_get', ...py), /three/);
+});
+

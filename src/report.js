@@ -2,7 +2,7 @@
 export function report(r) {
   const out = [];
   // Without a known cause, the logs of the newest earlier failures are the best place to look for one. One for each commit.
-  const saved = (x) => [...new Map((x.earlier ?? []).filter((e) => e.log).reverse().map((e) => [e.sha, e])).values()].reverse().slice(0, 3);
+  const saved = (x) => (x.earlier ?? []).filter((e, i, all) => e.log && all.findIndex((o) => o.log && o.sha === e.sha) === i).slice(0, 3);
   for (const x of r.results) {
     out.push(`${x.title}: ${x.failure.test}`, `  ${x.failure.error || 'No error text found.'}`, `  ${x.reason}`);
     if (x.jobs?.length > 1) out.push(`  Failed in ${x.jobs.length} jobs of this run.`);

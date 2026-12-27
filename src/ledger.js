@@ -214,11 +214,16 @@ export class Ledger {
     });
   }
 
-  /** Keys are spread evenly, so asking for one first digit at a time gives small groups. A full group is split again. */
+  /** Keys are spread evenly, so asking for one first digit at a time gives small groups. A full group is split again. One whole key cannot be split, so there it asks for the records it has not had yet. */
   async readByKey() {
     const MOST = 100;
+    const rest = async (key, got) => {
+      const { results } = await this.ask('memory_search', { query: 'CI failure', limit: MOST, filters: JSON.stringify({ AND: [{ key }, { rid: { nin: got.map((r) => readMeta(r.metadata).rid) } }] }) });
+      return results.length ? rest(key, [...got, ...results]) : got;
+    };
     const group = async (start) => {
       const { results } = await this.ask('memory_search', { query: 'CI failure', limit: MOST, filters: JSON.stringify({ key: { contains: start } }) });
+      if (results.length === MOST && start.length === 18) return rest(start, results);
       return results.length < MOST ? results : (await pool(HEX, 4, (d) => group(start + d))).flat();
     };
     const rows = (await pool(HEX, 4, (d) => group(`kr${d}`))).flat();

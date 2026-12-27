@@ -14,6 +14,7 @@ const TAP_FAIL = /^( *)not ok \d+ - (.+?)\s*$/;
 const TAP_NAME = /^( *)# Subtest: (.+?)\s*$/;
 const SPEC_FILE = /^\s*test at (.+?):\d+:\d+\s*$/;
 const UNIT_FAIL = /^(?:FAIL|ERROR): (\S+) \((\S+)\)(.*)$/;
+const BLOCK = /^_{3,} .* _{3,}$|^={20,}|^\s*FAIL\s|^\s*● |^\s*test at .+:\d+:\d+\s*$|^\s*(?:not )?ok \d+ - |^Ran \d+ tests? in /; // where another test's block starts
 const TELLS = /Error:|error|expected|want|got|panic|Timeout|timed out|_test\.go:\d+: \S/;
 const NOISE = /^(?:Error Trace:|Test:|=== |--- |⎯)/;
 const SKIP = new Set(['TestMain', 'Test', 'TestCRISuite']);
@@ -82,7 +83,7 @@ function goErrors(lines) {
 const jsName = (n) => n.replace(/(\.[cm]?[jt]sx?):\d+(?::\d+)?/g, '$1').replace(/\s+/g, ' ');
 
 /** Vitest: "FAIL file > test", then the error. Tests that share one error are listed on lines right after each other. */
-function vitestErrors(lines) {
+function vitestErrors(lines, at = new Map()) {
   const found = new Map();
   lines.forEach((line, i) => {
     const name = line.match(JS_FAIL)?.[1];
@@ -91,13 +92,13 @@ function vitestErrors(lines) {
     while (JS_FAIL.test(lines[from] ?? '')) from++;
     let end = from;
     while (end < lines.length && end < from + 15 && !JS_FAIL.test(lines[end])) end++;
-    found.set(jsName(name), firstError(lines.slice(from, end)));
+    found.set(jsName(name), firstError(lines.slice(from, end))); at.set(jsName(name), i);
   });
   return found;
 }
 
 /** Jest: "FAIL file", then one "● suite › test" block for each failed test. */
-function jestErrors(lines) {
+function jestErrors(lines, at = new Map()) {
   const found = new Map();
   let file = null;
   lines.forEach((line, i) => {
@@ -106,7 +107,7 @@ function jestErrors(lines) {
     if (!name || found.get(`${file} > ${name}`)) return;
     let end = i + 1;
     while (end < lines.length && end < i + 16 && !JEST_TEST.test(lines[end]) && !JEST_FILE.test(lines[end])) end++;
-    found.set(`${file} > ${name}`, firstError(lines.slice(i + 1, end)));
+    found.set(`${file} > ${name}`, firstError(lines.slice(i + 1, end))); at.set(`${file} > ${name}`, i);
   });
   return found;
 }
@@ -131,6 +132,24 @@ function pytestErrors(lines) {
 /** The path inside the repo. GitHub checks a repo out under work/<repo>/<repo>, or D:\\a\\<repo>\\<repo> on Windows. */
 const inRepo = (path) => path.replace(/\\+/g, '/').replace(/^(?:file:\/\/)?(?:.*\/work|[A-Za-z]:\/a)\/([^/]+)\/\1\//, '');
 
+/** An assertion says what failed after a general first line: "The expression evaluated to a falsy value:", then "assert.ok(ready)". Without that, two different failures look the same. */
+function wholeError(lines) {
+  const said = lines.map((l) => l.trim()).filter((l) => l && l !== '+ actual - expected');
+  const stack = said.findIndex((l) => /^at /.test(l));
+  return tidy(said[0]?.endsWith(':') ? said.slice(0, stack < 0 ? 5 : Math.min(stack, 5)).join(' ') : said[0] ?? '');
+}
+
+/** The list of failing tests leaves out the suites. The tree printed above it has them, and the same line for the test. */
+function suitesOf(lines, line) {
+  const deep = (l) => l.search(/\S/); const suites = [];
+  let i = lines.findIndex((l) => l.trim() === line);
+  for (let depth = deep(lines[i]); i >= 0 && depth > 0; i--) {
+    const suite = lines[i].match(/^\s*▶ (.+?)\s*$/)?.[1];
+    if (suite && deep(lines[i]) < depth) { suites.unshift(suite); depth = deep(lines[i]); }
+  }
+  return suites;
+}
+
 /** Reads `error:` from the details under a failed TAP test: plain, quoted, or a block of lines. */
 function tapError(lines) {
   const i = lines.findIndex((l) => /^\s*error: /.test(l));
@@ -139,17 +158,17 @@ function tapError(lines) {
   if (/^[|>][-+]?$/.test(text)) {
     const depth = lines[i].search(/\S/); const block = [];
     for (const l of lines.slice(i + 1)) { if (l.trim() && l.search(/\S/) <= depth) break; if (l.trim()) block.push(l.trim()); }
-    return tidy(block[0]?.endsWith(':') && block[1] ? `${block[0]} ${block[1]}` : block[0] ?? '');
+    return wholeError(block);
   }
   return tidy(/^'.*'$/.test(text) ? text.slice(1, -1).replaceAll("''", "'") : /^".*"$/.test(text) ? text.slice(1, -1).replace(/\\(["\\])/g, '$1') : text);
 }
 
 /** Node's test runner. It prints TAP or, in newer versions, a list called "failing tests" at the end. The number changes from run to run. */
-function nodeErrors(lines) {
+function nodeErrors(lines, at = new Map()) {
   const found = new Map(); const parents = [];
   lines.forEach((line, i) => {
     const open = line.match(TAP_NAME);
-    if (open) { const d = open[1].length / 4; parents.length = d; parents[d] = open[2]; return; }
+    if (open) { const d = open[1].length / 4; if (Number.isInteger(d) && d <= parents.length) { parents.length = d; parents[d] = open[2]; } return; }
     const m = line.match(TAP_FAIL);
     if (m && /^\s*---\s*$/.test(lines[i + 1] ?? '') && !/ # (?:SKIP|TODO)\b/i.test(m[2])) {
       let end = i + 2;
@@ -157,14 +176,16 @@ function nodeErrors(lines) {
       const info = lines.slice(i + 2, end);
       if (info.some((l) => /failureType: 'subtestsFailed'/.test(l))) return; // the subtest is reported on its own
       const file = info.map((l) => l.match(/^\s*location: '(.+?):\d+:\d+'/)?.[1]).find(Boolean);
-      found.set([file && inRepo(file), ...parents.slice(0, m[1].length / 4), m[2]].filter(Boolean).join(' > '), tapError(info));
+      const id = [file && inRepo(file), ...parents.slice(0, m[1].length / 4), m[2]].filter(Boolean).join(' > ');
+      found.set(id, tapError(info)); at.set(id, i);
       return;
     }
     const file = line.match(SPEC_FILE)?.[1]; const name = file && lines[i + 1]?.match(/^\s*✖ (.+?) \([\d.]+ms\)\s*$/)?.[1];
     if (!name) return;
     let end = i + 2;
     while (end < lines.length && end < i + 20 && !SPEC_FILE.test(lines[end])) end++;
-    found.set(`${inRepo(file)} > ${name}`, tidy(lines.slice(i + 2, end).find((l) => l.trim()) ?? ''));
+    const id = [inRepo(file), ...suitesOf(lines, lines[i + 1].trim()), name].join(' > ');
+    found.set(id, wholeError(lines.slice(i + 2, end))); at.set(id, i);
   });
   return found;
 }
@@ -173,18 +194,19 @@ function nodeErrors(lines) {
  * Python's unittest: a line of "=", then "FAIL: name (place)", then the traceback. "AssertionError: 1 != 2" says little once
  * the numbers are gone, so the line of code that failed is part of the error.
  */
-function unittestErrors(lines) {
+function unittestErrors(lines, at = new Map()) {
   const found = new Map();
   lines.forEach((line, i) => {
     const m = /^={70}$/.test(lines[i - 1] ?? '') && line.match(UNIT_FAIL);
     if (!m) return;
     let end = i + 1;
     while (end < lines.length && !/^={70}$/.test(lines[end]) && !/^Ran \d+ tests? in /.test(lines[end])) end++;
-    const block = lines.slice(i + 1, end); const at = block.findLastIndex((l) => /^Traceback \(most recent call last\):/.test(l));
-    const stop = at < 0 ? -1 : block.findIndex((l, n) => n > at && /^\S/.test(l));
-    const file = stop < 0 ? -1 : block.findLastIndex((l, n) => n > at && n < stop && /^  File "/.test(l));
+    const block = lines.slice(i + 1, end); const trace = block.findLastIndex((l) => /^Traceback \(most recent call last\):/.test(l));
+    const stop = trace < 0 ? -1 : block.findIndex((l, n) => n > trace && /^\S/.test(l));
+    const file = stop < 0 ? -1 : block.findLastIndex((l, n) => n > trace && n < stop && /^  File "/.test(l));
     const code = file < 0 ? '' : block[file + 1]?.trim() ?? '';
     const place = m[2] === m[1] || m[2].endsWith(`.${m[1]}`) ? m[2] : `${m[2]}.${m[1]}`; // Python before 3.11 leaves the test's name out
+    at.set(place + m[3], i);
     found.set(place + m[3], stop < 0 ? '' : tidy(`${block[stop]}${code && !/^File "/.test(code) ? ` in ${code}` : ''}`));
   });
   return found;
@@ -224,22 +246,25 @@ function goParts(lines, names) {
   return parts;
 }
 
-/** Every other test runner prints one block that starts with the test's name. */
-function blockPart(lines, test) {
-  const name = test.split(/ > |::/).at(-1).split(' (')[0]; const flat = (l) => l.replace(/\s+/g, ' ');
-  const starts = [/^_{3,} .* _{3,}$/, /^\s*(?:FAIL\b|●|✖|not ok\b)|^(?:FAIL|ERROR): /, /\bFAILED\b/];
-  for (const start of starts) {
-    const i = lines.findIndex((l) => start.test(l) && flat(l).includes(name));
-    if (i < 0) continue;
-    let end = i + 1;
-    while (end < lines.length && end < i + 80 && !(end > i + 1 && start.test(lines[end]))) end++;
-    return lines.slice(Math.max(0, i - 3), end);
-  }
-  return [];
+/** pytest heads each block with the class and the test, but not the file. When two files share a name, the block that mentions the file wins. */
+function pytestStart(lines, test) {
+  const [file, ...rest] = test.split('::'); const name = rest.join('.');
+  const all = lines.flatMap((l, i) => (l.match(/^_{3,} (.+?) _{3,}$/)?.[1] === name ? [i] : []));
+  return all.find((i) => lines.slice(i, blockEnd(lines, i)).some((l) => l.includes(file))) ?? all[0] ?? lines.findIndex((l) => l.match(PY_FAIL)?.[1] === test);
+}
+
+/** Other test runners print one block for each failed test. It ends where the next one starts. */
+function blockEnd(lines, start) {
+  let end = start + 1;
+  while (JS_FAIL.test(lines[start]) && JS_FAIL.test(lines[end] ?? '')) end++; // tests that share one error
+  while (end < lines.length && end < start + 80 && !BLOCK.test(lines[end])) end++;
+  return end;
 }
 
 /** The part of the log that belongs to each failed test, so the next agent does not have to search a log of many megabytes. @returns {Map<string,string>} */
 export function logParts(log, tests) {
-  const lines = clean(log); const go = goParts(lines, new Set(tests));
-  return new Map(tests.map((t) => [t, fit(go.get(t) ?? blockPart(lines, t))]));
+  const lines = clean(log); const go = goParts(lines, new Set(tests)); const at = new Map();
+  for (const read of [vitestErrors, jestErrors, nodeErrors, unittestErrors]) read(lines, at);
+  const block = (t) => { const i = at.get(t) ?? pytestStart(lines, t); return i < 0 ? [] : lines.slice(i, blockEnd(lines, i)); };
+  return new Map(tests.map((t) => [t, fit(go.get(t) ?? block(t))]));
 }
