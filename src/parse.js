@@ -198,3 +198,48 @@ export function parseLog(log) {
   for (const n of names) if (SKIP.has(n) || names.some((k) => k.startsWith(`${n}/`))) go.delete(n);
   return [...go, ...vitestErrors(lines), ...jestErrors(lines), ...nodeErrors(lines), ...pytestErrors(lines), ...unittestErrors(lines)].map(([test, error]) => ({ test, error }));
 }
+
+const PART = 24_000; // characters. Long enough for every real case we looked at, short enough for an agent to read
+const cutLine = (l) => (l.length > 1000 ? `${l.slice(0, 1000)} [line cut]` : l);
+
+/** Keeps the start and more of the end, because a test's last words matter most. */
+function fit(lines) {
+  const all = lines.map(cutLine);
+  if (all.join('\n').length <= PART) return all.join('\n').trimEnd();
+  const take = (list, room) => { let n = 0; while (n < list.length && (room -= list[n].length + 1) >= 0) n++; return n; };
+  const head = take(all, PART / 3); const tail = take(all.slice(head).reverse(), (PART * 2) / 3);
+  return [...all.slice(0, head), `[${all.length - head - tail} lines left out]`, ...all.slice(all.length - tail)].join('\n').trimEnd();
+}
+
+/** What Go printed under each failed test's own markers, then the lines after its "--- FAIL". Output of tests that ran at the same time is left out. */
+function goParts(lines, names) {
+  const parts = new Map(); const add = (n, l) => (parts.get(n) ?? parts.set(n, []).get(n)).push(l);
+  let now = null; let after = 0;
+  for (const line of lines) {
+    const mark = line.match(/^\s*=== (?:RUN|CONT|NAME)\s+(\S+)/)?.[1];
+    const fail = line.match(GO_FAIL)?.[1] ?? line.match(GO_SUM)?.[1];
+    if (mark || fail) { now = mark ?? fail; after = fail ? 400 : Infinity; } else if (GO_MARK.test(line)) now = null;
+    if (now && after-- >= 0 && names.has(now)) add(now, line);
+  }
+  return parts;
+}
+
+/** Every other test runner prints one block that starts with the test's name. */
+function blockPart(lines, test) {
+  const name = test.split(/ > |::/).at(-1).split(' (')[0]; const flat = (l) => l.replace(/\s+/g, ' ');
+  const starts = [/^_{3,} .* _{3,}$/, /^\s*(?:FAIL\b|●|✖|not ok\b)|^(?:FAIL|ERROR): /, /\bFAILED\b/];
+  for (const start of starts) {
+    const i = lines.findIndex((l) => start.test(l) && flat(l).includes(name));
+    if (i < 0) continue;
+    let end = i + 1;
+    while (end < lines.length && end < i + 80 && !(end > i + 1 && start.test(lines[end]))) end++;
+    return lines.slice(Math.max(0, i - 3), end);
+  }
+  return [];
+}
+
+/** The part of the log that belongs to each failed test, so the next agent does not have to search a log of many megabytes. @returns {Map<string,string>} */
+export function logParts(log, tests) {
+  const lines = clean(log); const go = goParts(lines, new Set(tests));
+  return new Map(tests.map((t) => [t, fit(go.get(t) ?? blockPart(lines, t))]));
+}

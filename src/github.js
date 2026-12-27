@@ -1,10 +1,11 @@
 // Reads CI runs through the GitHub CLI, so no GitHub token has to be stored here.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { parseLog } from './parse.js';
+import { parseLog, logParts } from './parse.js';
 import { pool } from './ledger.js';
 
 const run = promisify(execFile);
+const MOST = 25; // a job with more failed tests than this is a broken build, and its log parts are not worth keeping
 const REPO = /^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/; // never only dots: this goes into an API path
 
 export function readTarget(target, runId) {
@@ -32,7 +33,9 @@ export async function failuresIn(repo, r, attempt) {
   const lists = await pool(jobs.filter((j) => j.conclusion === 'failure'), 4, async (j) => {
     let log;
     try { log = await api(`repos/${repo}/actions/jobs/${j.id}/logs`, true); } catch { lost.push(j.name); return []; } // GitHub deletes old logs
-    return parseLog(log).map((t) => ({ ...t, repo, branch: r.head_branch, sha: r.head_sha, run: r.id, job: j.name, at: j.started_at, attempt }));
+    const failed = parseLog(log);
+    const parts = failed.length <= MOST ? logParts(log, failed.map((t) => t.test)) : new Map();
+    return failed.map((t) => ({ ...t, excerpt: parts.get(t.test), repo, branch: r.head_branch, sha: r.head_sha, run: r.id, job: j.name, at: j.started_at, attempt }));
   });
   return { jobs, lost, failures: lists.flat() };
 }

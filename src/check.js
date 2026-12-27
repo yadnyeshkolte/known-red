@@ -5,13 +5,13 @@ import { pool, toRecord } from './ledger.js';
 const MOST = 25; // more failed tests than this in one run is a broken build, not a flake
 
 /** Checks one failure against the ledger and saves the reasoning. */
-export async function checkFailure(ledger, failure, { trace = true } = {}) {
+export async function checkFailure(ledger, { excerpt, ...failure }, { trace = true } = {}) { // the log part is stored, never sent on with the answer
   const f = { ...failure, branch: cleanBranch(failure.branch) };
   const found = await ledger.find(f);
   const decision = decide(f, found.failures);
   const cause = found.causes.at(-1); // same repo, test and error, and approved: worth showing whatever the verdict
   const conversation = trace ? await ledger.trace(f, decision, cause) : undefined;
-  return { failure: f, ...decision, cause, conversation, known: found.failures.map((r) => r.rid) };
+  return { failure: f, ...decision, cause, conversation, known: found.failures.map((r) => ({ rid: r.rid, log: r.log })) };
 }
 
 /** Checks a whole GitHub run, then records its failures for the next agent. */
@@ -22,8 +22,11 @@ export async function checkRun(ledger, target, runId, opts) {
   // The same failure in five jobs is one question, so it costs one search.
   const distinct = [...Map.groupBy(failures, (f) => keyOf(f) ?? `${f.test} without error text`).values()];
   const results = await pool(distinct.slice(0, MOST), 4, async (same) => ({ ...await checkFailure(ledger, same[0], opts), jobs: same.map((f) => f.job) }));
-  const known = new Set(results.flatMap((r) => r.known));
-  await pool(failures.filter((f) => !known.has(toRecord(f).rid)), 4, (f) => ledger.addFailure(f));
+  const known = new Map(results.flatMap((r) => r.known).map((r) => [r.rid, r]));
+  await pool(failures, 4, (f) => {
+    const r = known.get(toRecord(f).rid);
+    return !r ? ledger.addFailure(f) : r.log ? null : ledger.addLog(f);
+  });
   const unread = red.filter((name) => !failures.some((f) => f.job === name));
   return { repo, id, attempt: run.run_attempt, url: run.html_url, branch: cleanBranch(run.head_branch), red, unread, results, notChecked: Math.max(0, distinct.length - MOST), answer: unread.length || distinct.length > MOST ? null : worst(results) };
 }

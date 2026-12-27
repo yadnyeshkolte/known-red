@@ -1,10 +1,12 @@
 // What Known Red keeps in Meko, all of it append-only:
 //   failure  one test that failed in one job
 //   outcome  what a rerun of the same commit did
+//   log      the saved log part of a failure that was recorded before log parts were kept
 //   proposal a cause that an agent found. Nobody is shown it until a person approves it
 //   review   what a person decided about a proposal
 //   cause    an approved cause and the pull request that fixes it (promoted to the datapack's shared memory)
 // Promoting moves a memory: it leaves search and loses its metadata. So a cause carries its whole record in its text.
+// The failed part of each log is a file (a Meko artifact). A file can only be read by its hash, so the failure's record holds it. On Meko's free plan a file expires 30 days after it was last read.
 // Every distinct failure has its own case in Meko: one conversation id for its records, one for the answers given about it.
 // Meko ranks by likeness, so in a busy repo the lookalikes push the exact matches out. Searching one case avoids that.
 import { createHash } from 'node:crypto';
@@ -12,12 +14,14 @@ import { keyOf, sameFailure, cleanBranch } from './match.js';
 
 const AGENT = 'known_red:ci';
 const FIELDS = {
-  failure: ['kind', 'rid', 'key', 'repo', 'test', 'error', 'branch', 'sha', 'run', 'job', 'at', 'outcome', 'by'],
+  failure: ['kind', 'rid', 'key', 'repo', 'test', 'error', 'branch', 'sha', 'run', 'job', 'at', 'outcome', 'log', 'by'],
+  log: ['kind', 'rid', 'key', 'of', 'log', 'at', 'by'],
   outcome: ['kind', 'rid', 'key', 'of', 'outcome', 'at', 'by'],
   proposal: ['kind', 'rid', 'key', 'repo', 'test', 'error', 'text', 'pr', 'at', 'by'],
   review: ['kind', 'rid', 'key', 'of', 'approved', 'at'],
   cause: ['kind', 'rid', 'key', 'repo', 'test', 'text', 'pr', 'at', 'merged', 'by'],
 };
+const HASH = /^[0-9a-f]{64}$/;
 const HEX = [...'0123456789abcdef'];
 const readMeta = (m) => (typeof m === 'string' ? JSON.parse(m) : m ?? {});
 const pick = (o, names) => Object.fromEntries(names.filter((n) => o[n] !== undefined).map((n) => [n, o[n]]));
@@ -77,9 +81,10 @@ export class Ledger {
     return r.results?.[0]?.id;
   }
 
-  addFailure(f) {
+  async addFailure(f) {
     const r = toRecord({ by: this.by, ...f });
     if (!r.key) return null; // no error text: it could never be matched exactly
+    r.log ??= await this.keepLog(f);
     return this.write(r, `CI failure ${r.key}. ${r.repo} test ${r.test} failed with: ${r.error.slice(0, 200)}. Branch ${r.branch}, commit ${r.sha.slice(0, 9)}, ${r.at.slice(0, 10)}. ${OUTCOME_TEXT[r.outcome]}`);
   }
 
@@ -87,6 +92,28 @@ export class Ledger {
     const r = toRecord(failure);
     return this.write({ kind: 'outcome', rid: `${r.rid}#${outcome}`, key: r.key, of: r.rid, outcome, at, by: this.by },
       `Rerun result for CI failure ${r.key}. ${r.repo} test ${r.test}. ${OUTCOME_TEXT[outcome]}`);
+  }
+
+  /** Saves the failed part of the log as a file and returns its hash. Losing it must never cost the failure record or the answer. */
+  async keepLog({ excerpt, test, run }) {
+    if (!excerpt) return undefined;
+    const filename = `${run}-${test.replace(/[^\w.-]+/g, '_').slice(0, 80)}.log`;
+    try {
+      const { content_hash: hash } = await this.ask('artifact_put', { filename, content_type: 'text/plain', content_base64: Buffer.from(excerpt).toString('base64') });
+      return HASH.test(hash) ? hash : undefined;
+    } catch { return undefined; }
+  }
+
+  /** For a failure that was recorded without its log part. */
+  async addLog(f) {
+    const r = toRecord(f); const log = await this.keepLog(f);
+    if (log) await this.write({ kind: 'log', rid: `${r.rid}#log`, key: r.key, of: r.rid, log, at: new Date().toISOString(), by: this.by }, `Log part saved for CI failure ${r.key}. ${r.repo} test ${r.test}.`);
+    return log;
+  }
+
+  async readLog(hash) {
+    if (!HASH.test(hash)) throw new Error('Give the 64-character id that the check printed.');
+    return Buffer.from((await this.ask('artifact_get', { content_hash: hash })).content_base64, 'base64').toString();
   }
 
   /** An agent's finding. It waits in a list of its own, so no check can return it before a person has approved it. */
@@ -210,11 +237,12 @@ export class Ledger {
   }
 }
 
-/** Applies outcome records to their failures and drops repeats of the same record. */
+/** Applies outcome and log records to their failures and drops repeats of the same record. */
 export function join(rows) {
   const by = (kind) => [...new Map(rows.filter((r) => r.kind === kind).map((r) => [r.rid, r])).values()];
   const late = new Map(by('outcome').sort((a, b) => (a.at < b.at ? -1 : 1)).map((o) => [o.of, o.outcome]));
+  const logs = new Map(by('log').map((l) => [l.of, l.log]));
   return {
-    failures: by('failure').map((f) => ({ ...f, outcome: late.get(f.rid) ?? f.outcome })),
+    failures: by('failure').map((f) => pick({ ...f, outcome: late.get(f.rid) ?? f.outcome, log: f.log ?? logs.get(f.rid) }, FIELDS.failure)),
   };
 }

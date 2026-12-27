@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { Ledger, join } from '../src/ledger.js';
 import { checkFailure, remember } from '../src/check.js';
@@ -12,7 +13,7 @@ import { saveNote, similarFixes, gaps, replayGaps, question } from '../src/notes
  * and promoting moves a memory out of search, gives it a new id and drops its metadata.
  */
 function fakeMeko({ cloud = true } = {}) {
-  const docs = new Map(); const weak = []; const opened = [];
+  const docs = new Map(); const files = new Map(); const weak = []; const opened = [];
   let rows = []; const shared = []; const turns = []; const filed = new Set(); let n = 0;
   const page = (list, field, a) => {
     const size = cloud ? Math.min(a.page_size ?? 20, 2) : 20; const at = cloud ? ((a.page ?? 1) - 1) * size : 0;
@@ -36,6 +37,8 @@ function fakeMeko({ cloud = true } = {}) {
       if (tool === 'memory_get_all') return a.promoted ? page(shared, 'promoted_memories', a) : page(rows.map((r) => ({ id: r.id, data: r.memory })), 'memories', a); // run_id is ignored here, as in the real one
       if (tool === 'memory_get_by_id') opened.push(a.memory_id);
       if (tool === 'memory_get_by_id') return rows.find((r) => r.id === a.memory_id);
+      if (tool === 'artifact_put') { const h = createHash('sha256').update(a.content_base64, 'base64').digest('hex'); files.set(h, a.content_base64); return { content_hash: h, filename: a.filename }; }
+      if (tool === 'artifact_get') { if (!files.has(a.content_hash)) throw new Error('no artifact with that hash in this datapack'); return { content_base64: files.get(a.content_hash) }; }
       const hits = (q) => [...docs.values()].filter((d) => d.startsWith(`# ${q}`)).map((d) => ({ chunk_text: d }));
       if (tool === 'knowledgebase_upload_document') return { key: a.content_hash, already_uploaded: docs.has(a.content_hash) };
       if (tool === 'knowledgebase_document_status') return { state: 'completed' };
@@ -134,7 +137,7 @@ test('mcp: lists tools without a key and reports errors as tool results', async 
   send({ id: 3, method: 'tools/call', params: { name: 'check_failure', arguments: {} } });
   input.end(); await done;
   const by = Object.fromEntries(text.trim().split('\n').map((l) => JSON.parse(l)).map((m) => [m.id, m.result]));
-  assert.equal(by[1].tools.length, 5);
+  assert.equal(by[1].tools.length, 6);
   assert.ok(!by[1].tools.some((t) => /approve|review/.test(t.name)), 'an agent cannot approve its own finding');
   assert.ok(by[2].isError && by[2].content[0].text.includes('MEKO_API_KEY'));
   assert.match(by[3].content[0].text, /Missing: repo/);
@@ -224,4 +227,51 @@ test('listing what waits for approval opens only the proposals and decisions', a
   await ledger.propose({ ...f, text: 'It reads the clock twice.' });
   assert.equal((await new Ledger(meko).open().then((l) => l.proposals())).length, 1);
   assert.equal(meko.opened.length, 1);
+});
+
+const part = '--- FAIL: TestA (0.1s)\n    a_test.go:4: got 5, want 6 ✓';
+const other = { ...f, branch: 'jane/three', sha: 'cccccccccc', run: 3, at: '2026-12-09T00:00:00Z' };
+const ask = async (ledger, failure) => report({ results: [await checkFailure(ledger, failure)], unread: [], red: ['unit'], answer: null });
+
+test('the failed part of a log is saved as a file, and the next agent can read it', async () => {
+  const ledger = await new Ledger(fakeMeko()).open();
+  await ledger.addFailure({ ...f, excerpt: part });
+  const hash = (await ask(ledger, mine)).match(/Log part saved when one failed this way on 2026-12-01: ([0-9a-f]{64})/)[1];
+  assert.equal(await ledger.readLog(hash), part);
+  await assert.rejects(ledger.readLog('../../etc'), /64-character id/);
+});
+
+test('a failure and its answer survive when the log part cannot be saved', async () => {
+  const meko = fakeMeko(); const call = meko.call;
+  meko.call = async (tool, a) => { if (tool === 'artifact_put') throw new Error('storage is full'); return call(tool, a); };
+  const ledger = await new Ledger(meko).open();
+  await ledger.addFailure({ ...f, excerpt: part });
+  const text = await ask(ledger, mine);
+  assert.match(text, /never proven flaky/);
+  assert.doesNotMatch(text, /Log part saved/);
+});
+
+test('a log part that is saved later joins its failure', async () => {
+  const ledger = await new Ledger(fakeMeko()).open();
+  await ledger.addFailure(f);
+  assert.doesNotMatch(await ask(ledger, mine), /Log part saved/);
+  const hash = await ledger.addLog({ ...f, excerpt: part });
+  assert.match(await ask(ledger, mine), new RegExp(hash));
+  assert.equal((await ledger.all()).failures[0].log, hash);
+});
+
+test('a log part is offered only when it is earlier and no cause is known', async () => {
+  const ledger = await new Ledger(fakeMeko()).open();
+  await ledger.addFailure({ ...f, excerpt: part });
+  await ledger.addFailure({ ...other, excerpt: `${part} later` });
+  assert.equal((await ask(ledger, mine)).match(/Log part saved/g).length, 1, 'the failure of 9 December had not happened yet');
+  await ledger.addCause({ ...f, text: 'It reads the clock twice.' });
+  assert.doesNotMatch(await ask(ledger, mine), /Log part saved/);
+});
+
+test('the log text itself never travels with an answer or into a record', async () => {
+  const meko = fakeMeko(); const ledger = await new Ledger(meko).open();
+  await ledger.addFailure({ ...f, excerpt: 'MARKER' });
+  const r = await checkFailure(ledger, { ...mine, excerpt: 'MARKER' });
+  assert.doesNotMatch(JSON.stringify([r, meko.rows, meko.turns, await ledger.all()]), /MARKER|excerpt/);
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLog } from '../src/parse.js';
+import { parseLog, logParts } from '../src/parse.js';
 
 const T = '2026-12-24T05:49:04.1234567Z ';
 const log = (...l) => l.map((x) => T + x).join('\n');
@@ -118,4 +118,29 @@ test('unittest: the last error of a chain counts, and a line that only looks lik
   const r = unit('ERROR: test_b (m.C.test_b)', 'Traceback (most recent call last):', '  File "a.py", line 1, in f', '    one()', 'KeyError: 1', '', 'During handling of the above exception, another exception occurred:', '', 'Traceback (most recent call last):', '  File "a.py", line 9, in g', '    two()', 'ValueError: bad');
   assert.deepEqual(r, [{ test: 'm.C.test_b', error: 'ValueError: bad in two()' }]);
   assert.deepEqual(parseLog(log('FAIL: something (else)', 'boom')), []);
+});
+
+const partOf = (test, ...l) => logParts(log(...l), [test]).get(test);
+
+test('log part, go with -v: only what this test printed, without the tests that ran beside it', () => {
+  const p = partOf('TestA', '=== RUN   TestA', 'reading an empty file', '=== PAUSE TestA', '=== RUN   TestB', 'not mine', '=== CONT  TestA', '    a_test.go:4: got 1, want 2', '--- FAIL: TestA (1s)', '    detail', '=== RUN   TestC', 'not mine');
+  assert.match(p, /reading an empty file[^]*got 1, want 2[^]*--- FAIL: TestA[^]*detail/);
+  assert.doesNotMatch(p, /not mine/);
+});
+
+test('log part, go without -v: long output after the FAIL line is kept', () => {
+  assert.match(partOf('TestA', '--- FAIL: TestA (1s)', ...Array(100).fill('    log line'), '    Error: the last word', 'FAIL'), /the last word/);
+});
+
+test('log part: a very long one keeps its start and its end, and says what is missing', () => {
+  const p = partOf('TestA', '=== RUN   TestA', 'first words', ...Array(2000).fill('x'.repeat(50)), 'last words', '--- FAIL: TestA (1s)');
+  assert.ok(p.length < 25_000);
+  assert.match(p, /first words[^]*\[\d+ lines left out\][^]*last words/);
+});
+
+test('log part: the block of a JavaScript or Python test', () => {
+  assert.match(partOf('a.spec.ts > get', ' FAIL  a.spec.ts:7 > get', 'Error: one', ' ❯ a.spec.ts:9:1', ' FAIL  a.spec.ts > put', 'Error: two'), /Error: one[^]*❯/);
+  const py = partOf('tests/test_a.py::test_b', 'tests/test_a.py::test_b FAILED', '____________ test_b ____________', '    def test_b():', 'E   assert 1 == 2', '____________ test_c ____________', 'E   not mine', 'FAILED tests/test_a.py::test_b - assert 1 == 2');
+  assert.match(py, /def test_b[^]*assert 1 == 2/);
+  assert.doesNotMatch(py, /not mine/);
 });

@@ -1,10 +1,13 @@
 // The text an agent receives. No Node imports: the dashboard shows this same text in the browser.
 export function report(r) {
   const out = [];
+  // Without a known cause, the logs of the newest earlier failures are the best place to look for one. One for each commit.
+  const saved = (x) => [...new Map((x.earlier ?? []).filter((e) => e.log).reverse().map((e) => [e.sha, e])).values()].reverse().slice(0, 3);
   for (const x of r.results) {
     out.push(`${x.title}: ${x.failure.test}`, `  ${x.failure.error || 'No error text found.'}`, `  ${x.reason}`);
     if (x.jobs?.length > 1) out.push(`  Failed in ${x.jobs.length} jobs of this run.`);
     if (x.cause) out.push(`  Known cause: ${x.cause.text}${x.cause.pr ? ` (${x.cause.pr})` : ''}${x.cause.by ? ` Found by ${x.cause.by}, approved by a person.` : ''}`);
+    else for (const e of saved(x)) out.push(`  Log part saved when ${e.branch} failed this way on ${e.at.slice(0, 10)}: ${e.log}`);
   }
   if (r.unread.length) out.push(`No failed test found in the log of: ${r.unread.join(', ')}. Read it yourself.`);
   if (r.notChecked) out.push(`${r.notChecked} more failed tests were not checked. This many at once is usually a real break.`);

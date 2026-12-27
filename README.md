@@ -56,7 +56,7 @@ node src/cli.js review                       # approve or reject the causes that
 claude mcp add known-red -- node /full/path/to/known-red/src/cli.js mcp
 ```
 
-Any MCP client works. The tools are `check_failed_run`, `check_failure`, `record_rerun`, `find_similar_fixes` and `record_cause`.
+Any MCP client works. The tools are `check_failed_run`, `check_failure`, `record_rerun`, `read_saved_log`, `find_similar_fixes` and `record_cause`.
 
 The agent tools cannot approve a finding. `record_cause` only saves a proposal. A person approves it with `node src/cli.js review`, which refuses to run without a terminal. That stops mistakes, not an agent that has a terminal of its own and sets out to get around it.
 
@@ -67,6 +67,7 @@ The agent tools cannot approve a finding. `record_cause` only saves a proposal. 
 | **Datapack** | One shared history for all agents that use the same key |
 | **Memory** | One record per failed test, and one per rerun result |
 | **Shared memory** | Approved causes with a link to the fix, and which agent found them, promoted so that everyone in the datapack has them |
+| **Artifacts** | The part of each CI log about the failed test. When no cause is known, the answer lists up to three from earlier failures, and `read_saved_log` opens them |
 | **Knowledge base** | One short note for each approved cause. An agent that is investigating can look for fixes to similar failures. They are shown as ideas, never as a match |
 | **Self-learning** (Meko Cloud) | Every search for a fix note is scored. `gaps` lists the ones that found little. After a cause is approved, Meko runs the same search again and shows the match before and after |
 | **Conversations and decision traces** | Every answer, with its reasoning and plan, filed under the failure it is about |
@@ -142,6 +143,7 @@ None of these limited the extra cost on the other 20, so we show it here. `node 
 
 What this does not show:
 
+- The test ran before log parts were saved, so it says nothing about them.
 - We timed the decision, not getting to a green check. Nothing was rerun or edited.
 - The 18 failures come from 10 different tests in four projects. It was one model and one run per case, on failures we had worked with before.
 - Tokens are input plus output, and most of the input was cached, which is cheaper. Without the cached part it is 15% fewer with a useful record and 9% more on the others.
@@ -154,12 +156,13 @@ What this does not show:
 - An earlier failure on your own feature branch is never used as evidence, because it may be your own break.
 - "Same error" means the same first 24 words after removing numbers, file paths and line references. So "got 5, want 6" and "got 7, want 8" count as the same error.
 - Meko Cloud says a member's search covers only their own memories (we have not tested this with two members). Agents that share one key share everything. Teammates with separate keys share the causes, not yet the failure records.
+- It saves part of each failed test's log in your Meko, up to 24,000 characters for each failure. GitHub hides the secrets it knows about, but anything else a test prints is saved too. On Meko's free plan a saved file expires 30 days after it was last read. The datapack's owner can delete files in the Meko portal.
 - Meko's free plan has a lifetime limit on searches. A check uses one search for each distinct failed test.
 
 ## The code
 
 - `src/match.js`: the rules. The dashboard runs this same file in the browser.
-- `src/parse.js`: finds failed tests and their error in a log.
+- `src/parse.js`: finds failed tests and their error in a log, and cuts out the part about each one.
 - `src/ledger.js`: what is stored in Meko, and how it is read back.
 - `src/notes.js`: fix notes, similar fixes, and running weak searches again.
 - `src/check.js`, `src/github.js`: check a run, record a rerun, learn from a repo.

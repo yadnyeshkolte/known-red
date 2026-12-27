@@ -15,6 +15,7 @@ const HELP = `known-red: was this CI failure already red somewhere else?
   known-red rerun <run link>            after a rerun, record whether it passed
   known-red learn <owner/repo>          read a repo's recent failures (--days 14, --max 60)
   known-red review                      approve or reject the causes that agents have found
+  known-red log <id>                    print the saved log part of an earlier failure
   known-red gaps                        searches that found no fix note (Meko Cloud only)
   known-red cause <file.json>           save causes that a person has already checked
   known-red import <file.json>          load failures saved earlier
@@ -53,6 +54,7 @@ const commands = {
     if (!r.length) console.log('No finished rerun with a clear result for this run.');
     for (const x of r) console.log(`${x.outcome === 'passed_on_rerun' ? 'Passed on the rerun' : 'Red again'}: ${x.test}${x.saved ? '' : ' (already recorded)'}`);
   },
+  async log() { console.log((await (await open()).readLog(target)).split('\n').map(plain).join('\n')); },
   async learn() {
     const r = await learn(await open(), target, { days: +opt.days, max: +opt.max });
     console.log(`Read ${r.runs} runs, saved ${r.added} new failures and ${r.proven} new rerun results. ${r.unreadable} runs had no readable log.`);
@@ -102,7 +104,7 @@ const commands = {
   async mcp() { const { mcp } = await import('./mcp.js'); await mcp(open, report); },
 };
 
-const needsTarget = new Set(['check', 'rerun', 'learn', 'cause', 'import']);
+const needsTarget = new Set(['check', 'rerun', 'learn', 'cause', 'import', 'log']);
 if (opt.help || !command) console.log(HELP);
 else if (!Object.hasOwn(commands, command) || (needsTarget.has(command) && !target)) { say(HELP); process.exitCode = 2; }
 else await commands[command]().catch((e) => { say(e.message); process.exitCode = 1; });

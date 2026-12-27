@@ -132,6 +132,7 @@ function detail(x) {
     h('section', { class: 'block' }, h('h3', {}, 'What Known Red tells an agent about this failure'), h('pre', {}, agentText(x))),
     d.verdict !== 'no_record' && causeBlock(causeOf(f), f),
     h('section', { class: 'block' }, h('h3', {}, 'The error that was matched'), h('pre', {}, f.error)),
+    records.some((r) => r.log) && h('section', { class: 'block' }, h('h3', {}, 'Saved log'), h('p', {}, 'The part of the log about this test is saved in Meko. An agent that looks for the cause of a later failure like this one can read it.')),
     later && h('section', { class: 'block' }, h('h3', {}, 'What happened next'), h('p', {}, later)));
 }
 
@@ -342,7 +343,7 @@ function proof() {
       h('div', { class: 'scroll' }, h('table', { class: 'agents' }, h('thead', {}, h('tr', {}, ['Failures', 'Good next steps', 'Steps taken', 'Tokens', 'Time'].map((t, i) => h('th', { scope: 'col', class: i ? 'n' : '' }, t)))),
         h('tbody', {}, data.agents.map((r) => h('tr', {}, h('th', { scope: 'row' }, { useful: `${r.failures} with a useful record`, other: `${r.failures} without one`, all: `All ${r.failures}` }[r.group]),
           [`${r.good[0]} to ${r.good[1]}`, `${r.steps[0]} to ${r.steps[1]}`, more(r.tokens), more(r.time)].map((t) => h('td', { class: 'n' }, t))))))),
-      h('p', { class: 'quiet' }, 'In each pair, the first number is from scratch and the second is with Known Red. Most tokens were cached, which makes them cheaper: without the cached part it is ', `${more(data.agents[0].uncached)} with a useful record and ${more(data.agents[1].uncached)} without. One model, one run per case, and only the decision was timed.`)),
+      h('p', { class: 'quiet' }, 'In each pair, the first number is from scratch and the second is with Known Red. Most tokens were cached, which makes them cheaper: without the cached part it is ', `${more(data.agents[0].uncached)} with a useful record and ${more(data.agents[1].uncached)} without. One model, one run per case, and only the decision was timed. The test ran before log parts were saved.`)),
     h('section', { class: 'block' }, limits, h('ul', { class: 'limits' },
       h('li', {}, 'The flaky cases were chosen because the same test had failed on another branch before. Many flaky failures have no earlier record, and Known Red cannot help with those.'),
       h('li', {}, `${real.length} real failures is a small number. They were labelled by reading each fix, with no second reviewer. Only ${real.length - n(real, 'no_record')} had failed the same way on another branch before, so the risky case is barely tested.`),
