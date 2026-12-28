@@ -1,4 +1,4 @@
-import { decide, worst, sameFailure, keyOf, VERDICTS } from './lib/match.js';
+import { asOf, decide, worst, sameFailure, keyOf, VERDICTS } from './lib/match.js';
 import { parseLog } from './lib/parse.js';
 import { report } from './lib/report.js';
 import { wall } from './wall.js';
@@ -43,7 +43,7 @@ const SHORT = { seen_before: 'Seen before', main_broken: 'Main is broken', seen_
 let data; let items = []; let byId = new Map(); let byKey = new Map();
 let same = new Map(); // key: every row item of that exact failure, whatever the filters say
 let twins = new Map(); // repo and test: the different errors it failed with
-const state = { repo: '', verdict: '', open: new Set(), last: null, drawn: false };
+const state = { repo: '', verdict: '', open: new Set(), last: null };
 
 function prepare() {
   const seen = new Map();
@@ -54,7 +54,7 @@ function prepare() {
     if (old) { old.records.push(f); if (f.outcome === 'passed_on_rerun') old.f = f; } else seen.set(id, { id, f, records: [f] });
   }
   byKey = Map.groupBy(data.failures, keyOf);
-  items = [...seen.values()].map((x) => ({ ...x, d: decide(x.f, byKey.get(keyOf(x.f))) }));
+  items = [...seen.values()].map((x) => ({ ...x, d: decide(x.f, asOf(byKey.get(keyOf(x.f)), x.f.at)) }));
   byId = new Map(items.map((x) => [x.id, x]));
   same = Map.groupBy(items, (x) => keyOf(x.f));
   twins = new Map([...Map.groupBy(items, (x) => `${x.f.repo} ${x.f.test}`)].map(([name, list]) => [name, [...new Map(list.map((x) => [keyOf(x.f), errorOf(x.f)])).values()]]));
@@ -193,48 +193,23 @@ function failures(id) {
 }
 
 /* ---- first page ---- */
-/** The first branch with a passing rerun, and the next branch that failed the same way. */
-function loopOf({ f, d }) {
-  const line = [...d.earlier, f].sort((a, b) => (a.at < b.at ? -1 : 1)); const all = byKey.get(keyOf(f));
-  const first = line.find((r) => r.outcome === 'passed_on_rerun');
-  const next = first && line.find((r) => r.at > first.at && r.branch !== first.branch && decide(r, all).verdict === 'seen_before');
-  return next && { first, next, before: decide(first, all), after: decide(next, all) };
-}
-
-function memoryLoop(x) {
-  const loop = loopOf(x);
-  if (!loop) return null;
-  const { first, next, before, after } = loop; const { f, d } = x;
-  const date = (r) => day.format(new Date(r.at));
-  const red = () => h('i', { class: 'red' }); const green = () => h('i', { class: 'green' });
-  const wire = () => h('i', { class: 'wire' });
-  const says = (a) => h('div', { class: 'says', 'data-verdict': a.verdict }, h('p', { class: 'sign' }, shape(a.verdict), h('span', { class: 'word' }, SHORT[a.verdict])), h('p', {}, a.advice));
-  const later = decide({ ...f, branch: '', sha: '', at: data.taken }, byKey.get(keyOf(f)));
-  const el = h('section', { class: 'loop', 'aria-labelledby': 'loop' }, h('div', { class: 'wide' },
-    h('h2', { id: 'loop' }, 'One branch’s rerun becomes the next branch’s answer'),
-    h('p', { class: 'lead' }, 'The same test failed the same way on both branches below. Known Red’s answer changed because its memory in Meko did.'),
-    h('div', { class: 'steps' }, h('ol', { role: 'list' },
-      h('li', {}, h('p', { class: 'who' }, runOf(first, first.branch), h('span', {}, `failed on ${date(first)}`)), h('div', { class: 'at' }, red(), wire()),
-        h('div', { class: 'then' }, h('p', {}, before.verdict === 'no_record' ? 'Nothing earlier to find. Known Red answers:' : 'No proof yet. Known Red answers:'), says(before))),
-      h('li', {}, h('p', { class: 'who' }, h('b', {}, 'Same commit, run again'), h('span', {}, 'passed')), h('div', { class: 'at' }, green(), wire()),
-        h('div', { class: 'then' }, h('p', {}, 'The same code went red, then green. That is proof the next branch can use.'))),
-      h('li', { class: 'meko' }, h('h3', {}, 'Saved in Meko'), h('p', {}, 'One memory that every branch checks.'),
-        h('ul', {}, h('li', {}, red(), h('span', {}, 'This test failed with this error')), h('li', {}, green(), h('span', {}, 'A rerun of the same commit passed')))),
-      h('li', {}, h('p', { class: 'who' }, runOf(next, next.branch), h('span', {}, `failed on ${date(next)}`)), h('div', { class: 'at' }, wire(), red()),
-        h('div', { class: 'then' }, h('p', {}, 'Same test, same error. Known Red answers:'), says(after)))),
-    next.outcome === 'passed_on_rerun' && [h('i', { class: 'return' }), h('p', { class: 'returned' }, green(), h('span', {}, 'Its rerun passed too, and that is saved as well.'))]),
-    h('p', { class: 'grown' }, `By ${date(f)}, when ${f.branch} failed, the memory held this failure from ${plural(branches(d.earlier), 'other branch', 'other branches')}, with ${plural(passes(d), 'passing rerun')}.`,
-      f.outcome === 'passed_on_rerun' && later.verdict === 'seen_before' && ` Its own rerun passed too, so the next branch is told ${plural(branches(later.earlier), 'branch', 'branches')} and ${plural(passes(later), 'passing rerun')}.`),
-    h('p', { class: 'quiet' }, 'These failures were imported from the project’s GitHub history. This is what Known Red answers for each one, not something an agent was told at the time.',
-      f.repo === 'yugabyte/meko' && ' The tested project here is Meko’s own code. Meko is also where Known Red keeps its memory.')));
-  // Drawn once, starting as the line comes into view, so nothing already seen is erased. Without the animation it is simply complete.
-  if (!state.drawn && 'IntersectionObserver' in window) {
-    // Once drawn, the class goes away: turning the phone or resizing the window would otherwise play it again.
-    const settle = () => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)).then(() => el.classList.remove('draw'));
-    const eye = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting)) { state.drawn = true; el.classList.add('draw'); eye.disconnect(); settle(); } });
-    eye.observe(el.querySelector('.at'));
-  }
-  return el;
+/** One failure, branch by branch: what the memory could answer at that moment, and what the rerun then did. */
+function history({ f, d }) {
+  const all = byKey.get(keyOf(f)); const line = [...d.earlier, f].sort((a, b) => (a.at < b.at ? -1 : 1));
+  if (line.length < 2) return null;
+  const DID = { passed_on_rerun: ['green', 'Passed on a rerun'], failed_again: ['red', 'Failed again'], none: [null, 'No rerun recorded'] };
+  return h('section', { class: 'history', 'aria-labelledby': 'history' }, h('div', { class: 'wide' },
+    h('div', { class: 'aside' }, h('h2', { id: 'history' }, `One failure, ${plural(branches(line), 'branch', 'branches')}`),
+      h('p', {}, h('a', { class: 'test', href: `#/f/${items.find((x) => x.f === f)?.id}` }, f.test)),
+      h('p', {}, 'Each branch hit the same test with the same error. The first had nothing to go on. Once a rerun had passed, every later branch could be told.'),
+      h('p', { class: 'quiet' }, 'Imported from the project’s GitHub history. The answers are what Known Red gives for that moment, not something an agent was told at the time.',
+        f.repo === 'yugabyte/meko' && ' The tested project is Meko’s own code. Meko is also where Known Red keeps its memory.')),
+    h('div', { class: 'scroll' }, h('table', { class: 'line' }, h('thead', {}, h('tr', {}, ['Failed on', 'Branch', 'Answer at that moment', 'Then'].map((t) => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, line.map((r) => {
+        const { verdict } = decide(r, asOf(all, r.at)); const [mark, did] = DID[r.outcome] ?? DID.none;
+        return h('tr', { 'data-verdict': verdict }, h('td', {}, day.format(new Date(r.at))), h('th', { scope: 'row' }, runOf(r, r.branch)),
+          h('td', { class: 'said' }, h('span', { class: 'sign' }, shape(verdict), h('span', { class: 'word' }, SHORT[verdict]))), h('td', { class: 'did' }, h('span', {}, mark && h('i', { class: mark }), did)));
+      }))))));
 }
 
 function home() {
@@ -248,10 +223,12 @@ function home() {
   }
   const { f, d } = x;
   return h('div', { class: 'home' }, promise, wall({ h, shape, items, byKey, first: x, end: data.taken, words: FIELD }), h('div', { class: 'wide' }, more),
-    memoryLoop(x),
-    h('section', { class: 'wide told', 'aria-labelledby': 'told' }, h('h2', { id: 'told' }, 'A person and an agent get the same answer'),
-      h('p', { class: 'lead' }, `Both are about ${f.test} on ${f.branch}. A coding agent can ask through a tool call, before it changes any code.`),
-      h('div', { class: 'both' }, h('div', {}, h('h3', {}, 'What a person sees'), h('div', {}, answerBox(d, 'h4'), causeBlock(causeOf(f), f, 'h4'))), h('div', {}, h('h3', {}, 'What the agent receives'), h('pre', {}, agentText(x))))));
+    history(x),
+    h('section', { class: 'told', 'aria-labelledby': 'told' }, h('div', { class: 'wide' },
+      h('div', { class: 'aside' }, h('h2', { id: 'told' }, 'What the agent reads'),
+        h('p', {}, 'Claude Code or Codex asks through one tool call. It gets this text back before it changes any code.'),
+        causeOf(f)?.pr && h('p', {}, 'It also names the known cause and the pull request that fixes it. ', h('a', { href: causeOf(f).pr }, 'Read the fix on GitHub'), causeOf(f).merged > f.at ? `, merged ${day.format(new Date(causeOf(f).merged))}, after this failure.` : '.')),
+      h('pre', {}, agentText(x)))));
 }
 
 /* ---- check a failure ---- */

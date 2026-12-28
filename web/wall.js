@@ -30,7 +30,7 @@ export function wall({ h, shape, items, byKey, first, end, words }) {
   const label = h('p', { class: 'wall-name' }); const date = h('span', { class: 'wall-date' }); const memory = h('p', { class: 'wall-memory' });
   const line = h('div', { class: 'wall-now', role: 'slider', tabindex: '0', 'aria-label': 'Day on which the memory is asked', 'aria-valuemin': 0, 'aria-valuemax': Math.round((stop - start) / DAY) }, date);
   const names = h('div', { class: 'wall-repos', 'aria-hidden': 'true' });
-  const box = h('div', { class: 'wall-box' }, canvas, names, label, line);
+  const box = h('div', { class: 'wall-box' }, canvas, names, line, label);
   const field = h('section', { class: 'field-of-answer', 'aria-live': 'off', id: 'detail', tabindex: '-1', 'aria-label': 'The answer on that day' });
   const css = getComputedStyle(document.documentElement); const colour = (name) => css.getPropertyValue(name).trim();
 
@@ -75,7 +75,7 @@ export function wall({ h, shape, items, byKey, first, end, words }) {
     const f = { ...asked.f, branch: '\0your branch', sha: '\0now', at: new Date(now + 1).toISOString(), attempt: 1 };
     const d = decide(f, asOf(byKey.get(keyOf(f)) ?? [], new Date(now).toISOString())); const text = day.format(now); date.textContent = text;
     const known = inTime.filter((m) => m.t <= now); const proven = known.filter((m) => green(m, now)).length;
-    memory.textContent = `On ${text} the memory held ${num.format(known.length)} failed checks. ${num.format(proven)} of them passed on a rerun.`;
+    memory.textContent = !known.length ? `On ${text} the memory was empty.` : `On ${text} the memory held ${num.format(known.length)} failures. ${num.format(proven)} of them passed on a rerun.`;
     line.setAttribute('aria-valuenow', Math.round((now - start) / DAY)); line.setAttribute('aria-valuetext', `${text}. ${d.title}. ${d.reason}`);
     const sign = `${keyOf(asked.f)} ${d.verdict} ${d.reason} ${text}`;
     if (sign !== shown) {
@@ -100,6 +100,7 @@ export function wall({ h, shape, items, byKey, first, end, words }) {
     if (s) { asked = s.m; answer(); } else { held = true; box.setPointerCapture(e.pointerId); go(T(x)); }
     line.focus({ preventScroll: true });
   });
+  box.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the focus on the line, so the arrow keys go on from here
   box.addEventListener('pointermove', (e) => { const [x, y] = at(e); if (held) go(T(x)); else { const s = near(x, y, 9); box.style.cursor = s ? 'pointer' : 'ew-resize'; if (s) box.dataset.tip = `${s.m.f.test}, ${s.m.f.branch}, ${day.format(s.m.t)}`; else delete box.dataset.tip; } });
   for (const type of ['pointerup', 'pointercancel']) box.addEventListener(type, () => { held = false; });
   line.addEventListener('keydown', (e) => {
@@ -108,14 +109,16 @@ export function wall({ h, shape, items, byKey, first, end, words }) {
   });
 
   /* the one animation: two months, about 14 seconds, only when asked for */
+  const calm = matchMedia('(prefers-reduced-motion: reduce)'); // then it moves one week at a time
   function run() {
     if (playing) return halt();
-    play.textContent = 'Stop'; const from = now >= stop - DAY ? start : now; const began = performance.now(); const long = 14_000 * ((stop - from) / (stop - start));
-    const tick = (ms) => { const p = Math.min(1, (ms - began) / long); go(from + (stop - from) * p); if (p < 1 && box.isConnected) playing = requestAnimationFrame(tick); else halt(); };
+    play.textContent = 'Stop'; const from = start; const began = performance.now(); const long = 14_000 * ((stop - from) / (stop - start));
+    const tick = (ms) => { const p = Math.min(1, (ms - began) / long); const to = from + (stop - from) * p;
+      const t = calm.matches && p < 1 ? start + Math.floor((to - start) / (7 * DAY)) * 7 * DAY : to; if (t !== now) go(Math.max(from, t)); if (p < 1 && box.isConnected) playing = requestAnimationFrame(tick); else halt(); };
     playing = requestAnimationFrame(tick);
   }
-  const play = h('button', { type: 'button', class: 'plain', onclick: run }, 'Play the two months');
-  let turn = 0; const other = h('button', { type: 'button', class: 'plain', onclick: () => { halt(); const r = tour[turn++ % tour.length]; if (r.key === keyOf(asked.f) && tour.length > 1) return other.click(); pick(r.list.at(-1)); } }, 'Ask about another failure');
+  const play = h('button', { type: 'button', class: 'link', onclick: run }, 'Play the two months');
+  let turn = 0; const other = h('button', { type: 'button', class: 'link', onclick: () => { halt(); const r = tour[turn++ % tour.length]; if (r.key === keyOf(asked.f) && tour.length > 1) return other.click(); pick(r.list.at(-1)); } }, 'Ask about another failure');
   new ResizeObserver(() => { if (box.clientWidth !== W || box.clientHeight !== H) place(); }).observe(box);
   document.fonts?.ready.then(redraw); answer();
   return h('div', { class: 'wall' }, h('div', { class: 'wide wall-bar' }, memory, h('div', { class: 'wall-buttons' }, play, tour.length > 1 && other)), box,
