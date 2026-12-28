@@ -12,17 +12,15 @@ Known Red is a shared memory of failed checks for coding agents, kept in [Meko](
 
 The failure in the picture is real, and it is from Meko's own project. On 24 November the test failed on one branch. It had already failed the same way on seven others, and four of those runs had passed on a rerun with no code change.
 
-### For judges
+### What to check
 
-Built for ContextCon, theme 02, Never Solve It Twice. Here the "ticket" is a failed CI check.
-
-| Criterion | What to look at | Proof |
+| Part | What to look at | Proof |
 |---|---|---|
-| Use of Meko | Memory, shared memory, knowledge base, artifacts, self-learning, conversations and traces | [What each part holds](#how-it-uses-meko), [`src/ledger.js`](src/ledger.js), [`src/notes.js`](src/notes.js) |
-| Impact and usefulness | 303 real failures from four public projects, none made up | [Browse them](https://known-red.pages.dev/#/failures), [`data/`](data) |
-| Technical execution | Tests on every push, and a replay that needs no key | [Test runs](https://github.com/yadnyeshkolte/known-red/actions), [`test/`](test), [`eval/`](eval) |
-| Innovation | A rerun of the same commit is the proof, and a person approves every cause before agents see it | [The rules](src/match.js), [the answers](#the-answers) |
-| Presentation | What works, what does not, and by how much | [Test results](docs/RESULTS.md), [limits](#limits) |
+| What Meko does here | Memory, shared memory, knowledge base, artifacts, self-learning, conversations and traces | [What each part holds](#how-it-uses-meko), [`src/ledger.js`](src/ledger.js), [`src/notes.js`](src/notes.js) |
+| The data | 303 real failures from four public projects, none made up | [Browse them](https://known-red.pages.dev/#/failures), [`data/`](data) |
+| Tests and replay | Tests on every push, and a replay that needs no key | [Test runs](https://github.com/yadnyeshkolte/known-red/actions), [`test/`](test), [`eval/`](eval) |
+| How it decides | A rerun of the same commit is the proof, and a person approves every cause before agents see it | [The rules](src/match.js), [the answers](#the-answers) |
+| Honest results | What works, what does not, and by how much | [Test results](docs/RESULTS.md), [limits](#limits) |
 
 ## The answers
 
