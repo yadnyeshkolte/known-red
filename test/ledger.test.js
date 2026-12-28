@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { Ledger, join } from '../src/ledger.js';
 import { explained } from '../src/github.js';
-import { checkFailure, remember } from '../src/check.js';
+import { checkFailure, remember, save } from '../src/check.js';
 import { mcp } from '../src/mcp.js';
 import { report } from '../src/report.js';
 import { saveNote, similarFixes, gaps, replayGaps, question } from '../src/notes.js';
@@ -243,6 +243,14 @@ test('a second person gets an answer after the first one asked, and their own an
   await checkFailure(owner, f); await checkFailure(second, mine); await checkFailure(second, mine);
   const [a, b, c] = meko.turns.map((t) => t.conversation_id);
   assert.notEqual(a, b); assert.equal(b, c);
+});
+
+test('a failure that cannot be saved is counted and named in the answer, not thrown', async () => {
+  const meko = fakeMeko(); const ledger = await new Ledger(meko).open(); await ledger.addFailure({ ...f, outcome: 'passed_on_rerun' });
+  const { call } = meko; meko.call = async (tool, a) => { if (tool === 'memory_add') throw new Error('Cannot reach Meko'); return call(tool, a); };
+  const results = [await checkFailure(ledger, mine)]; const unsaved = await save(ledger, [mine], new Map());
+  assert.equal(unsaved, 1);
+  assert.match(report({ results, unsaved, unread: [], red: ['unit'], answer: results[0] }), /Seen before[^]*1 failed test could not be saved in Meko[^]*What to do: Rerun this commit once/);
 });
 
 test('an answer is sent again when Meko does not know its new conversation yet', async () => {

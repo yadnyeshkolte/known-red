@@ -23,12 +23,19 @@ export async function checkRun(ledger, target, runId, opts) {
   const distinct = [...Map.groupBy(failures, (f) => keyOf(f) ?? `${f.test} without error text`).values()];
   const results = await pool(distinct.slice(0, MOST), 4, async (same) => ({ ...await checkFailure(ledger, same[0], opts), jobs: same.map((f) => f.job) }));
   const known = new Map(results.flatMap((r) => r.known).map((r) => [r.rid, r]));
-  await pool(failures, 4, (f) => {
-    const r = known.get(toRecord(f).rid);
-    return !r ? ledger.addFailure(f) : r.log ? null : ledger.addLog(f);
-  });
+  const unsaved = await save(ledger, failures, known);
   const unread = red.filter((name) => !failures.some((f) => f.job === name) && !status.includes(name)); // a status job only repeats that another job failed
-  return { repo, id, attempt: run.run_attempt, url: run.html_url, branch: cleanBranch(run.head_branch), red, unread, status, results, notChecked: Math.max(0, distinct.length - MOST), answer: unread.length || distinct.length > MOST ? null : worst(results) };
+  return { repo, id, attempt: run.run_attempt, url: run.html_url, branch: cleanBranch(run.head_branch), red, unread, status, unsaved, results, notChecked: Math.max(0, distinct.length - MOST), answer: unread.length || distinct.length > MOST ? null : worst(results) };
+}
+
+/** Records the failures of a run and returns how many could not be saved. The agent is waiting for its answer, so this never throws. */
+export async function save(ledger, failures, known) {
+  let lost = 0;
+  await pool(failures, 4, async (f) => {
+    const r = known.get(toRecord(f).rid);
+    try { await (!r ? ledger.addFailure(f) : r.log ? null : ledger.addLog(f)); } catch { lost++; }
+  });
+  return lost;
 }
 
 /** After a rerun: writes down whether it passed, so the next agent has proof instead of a guess. */

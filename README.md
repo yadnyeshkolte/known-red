@@ -50,7 +50,7 @@ npm run eval          # replays 39 real CI failures, needs no key
 
 Then connect Meko in one of two ways:
 
-- **Meko Cloud:** copy `.env.example` to `.env` and put your API key in it.
+- **Meko Cloud:** copy `.env.example` to `.env` and put your API key in it. In a team, one person runs Known Red first and shares the `ci-failures` datapack in Meko. The others join it before their first check, or they get a separate one with the same name.
 - **Meko on your computer:** [install it](https://github.com/yugabyte/meko), start it, and add `--local` to each command.
 
 ```sh
@@ -82,7 +82,7 @@ The agent tools cannot approve a finding. `record_cause` only saves a proposal. 
 
 | Part of Meko | What it holds |
 |---|---|
-| **Datapack** | One shared history for a team. Each person can use a key of their own |
+| **Datapack** | The history of failed checks. Approved causes reach everyone in it, and the owner's checks also use the failures that teammates saved |
 | **Memory** | One record per failed test, and one per rerun result |
 | **Shared memory** | Approved causes with a link to the fix, and which agent found them, promoted so that everyone in the datapack has them |
 | **Artifacts** | The part of each CI log about the failed test. When no cause is known, the answer lists up to three from earlier failures, and `read_saved_log` opens them |
