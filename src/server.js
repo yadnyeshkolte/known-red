@@ -8,6 +8,7 @@ import { replay } from '../eval/run.js';
 import { sums } from '../eval/codex.js';
 import { december } from '../eval/december.js';
 import { idOf } from '../eval/live.js';
+import { judged, lifeOf } from './lives.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const LIB = new Set(['match.js', 'parse.js', 'report.js']); // the rules and the agent's text, shared with the browser
@@ -29,8 +30,10 @@ export async function snapshot(ledger, live) {
   const [all, blind] = await Promise.all([ledger.all(), /Meko/.test(ledger.engine) ? blindTest() : null]); const { causes } = all;
   const failures = all.failures.map(({ kind, rid, ...f }) => f); // the page needs neither, and there are thousands
   const agents = sums(await json('eval/codex.json'));
-  const test = replay(await json('data/failures.json'), await json('eval/cases.json')).map(({ truth, verdict }) => ({ truth, verdict }));
-  return { form: 2, live, engine: ledger.engine, taken: new Date().toISOString(), failures, causes, test, agents, december: december(), blind };
+  const cases = await json('eval/cases.json'); const taken = new Date();
+  const test = replay(await json('data/failures.json'), cases).map(({ truth, verdict }) => ({ truth, verdict }));
+  const lives = Object.fromEntries([...Map.groupBy(failures, (f) => f.key)].map(([key, list]) => [key, lifeOf(list, +taken)]));
+  return { form: 3, live, engine: ledger.engine, taken: taken.toISOString(), failures, causes, lives, shift: judged(failures, cases), test, agents, december: december(), blind };
 }
 
 export async function build(ledger) {

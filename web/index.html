@@ -9,18 +9,25 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <a class="skip" href="#detail">Skip to the answer</a>
+  <a class="skip" href="#desk">Skip to the desk</a>
   <header class="top">
-    <a class="brand" href="#/" data-page="home"><img src="icon.svg" alt="" width="30" height="30"><span>Known Red</span></a>
-    <nav aria-label="Pages">
-      <a href="#/failures" data-page="failures">Failures</a>
-      <a href="#/try" data-page="try">Check a failure</a>
-      <a href="#/proof" data-page="proof">Does it work?</a>
+    <a class="brand" href="#/"><img src="icon.svg" alt="" width="30" height="30"><span>Known Red</span></a>
+    <nav aria-label="On the desk">
+      <a href="#/" data-page="shift">Five red checks</a>
+      <a href="#/failures" data-page="failures">All failures</a>
+      <a href="#/try" data-page="try">Check a log</a>
+      <a href="#/proof" data-page="proof">Does it work? <span id="missed"></span></a>
       <a href="https://github.com/yadnyeshkolte/known-red" target="_blank" rel="noreferrer">Code</a>
     </nav>
     <p class="source" id="source"></p>
   </header>
-  <main id="app" tabindex="-1"><p class="loading">Reading the failure history from Meko. The first time can take a minute.</p></main>
+  <main class="room">
+    <section class="stage" id="stage" aria-label="The board">
+      <h1><span>A check went red. </span><span>Did you break it?</span></h1>
+      <p class="say">Known Red is a shared memory of failed checks, kept in Meko. A coding agent asks it before it changes any code. <span>Each lamp is a different failure. The more branches it hit, the bigger the lamp.</span></p>
+    </section>
+    <section class="desk" id="desk" tabindex="-1" aria-label="The desk"><p class="loading">Reading the failure history from Meko. The first time can take a minute.</p></section>
+  </main>
   <div id="tip" role="tooltip" hidden></div>
   <noscript><p class="loading">This page needs JavaScript.</p></noscript>
   <script type="module" src="app.js"></script>
