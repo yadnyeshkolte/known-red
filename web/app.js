@@ -60,7 +60,7 @@ const shift = { cases: [], i: 0, calls: [] };
 function draw() {
   const cases = data.shift.map((c) => ({ ...c, x: byId.get(`${c.key}-${c.sha.slice(0, 8)}`) })).filter((c) => c.x); const wide = (c) => lamps.get(c.key).branches;
   // The first one is always the failure that hit the most branches. The rest are random, but every answer comes up: three of these four get one that has not come up yet.
-  const first = shift.cases[0] ?? [...cases].sort((a, b) => wide(b) - wide(a) || a.x.t - b.x.t)[0]; const again = shift.calls.length > 0; const old = new Set(again ? shift.cases.map((c) => c.key) : [first?.key]);
+  const first = shift.cases[0] ?? [...cases].sort((a, b) => wide(b) - wide(a) || (a.x.f.test < b.x.f.test ? -1 : 1))[0]; const again = shift.calls.length > 0; const old = new Set(again ? shift.cases.map((c) => c.key) : [first?.key]);
   const order = cases.map((c) => [Math.random(), c]).sort((a, b) => a[0] - b[0]).map(([, c]) => c); const pool = [...new Map(order.filter((c) => !old.has(c.key)).toReversed().map((c) => [c.key, c])).values()].reverse(); // no failure twice
   const picks = again ? [] : [first].filter(Boolean); for (const v of ['no_record', 'seen_unproven', 'main_broken', 'seen_before']) if (!picks.some((c) => said(c).verdict === v)) { const c = pool.find((p) => !picks.includes(p) && said(p).verdict === v); if (c) picks.push(c); }
   const rest = [...picks.slice(again ? 0 : 1), ...pool.filter((c) => !picks.includes(c))].slice(0, again ? 5 : 4).sort((a, b) => order.indexOf(a) - order.indexOf(b));

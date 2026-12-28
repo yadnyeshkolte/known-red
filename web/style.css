@@ -232,6 +232,7 @@ table { border-collapse: collapse; width: 100%; font-size: .9375rem; background:
   .choice button { min-height: 4rem; }
 }
 @media (min-width: 1001px) and (max-width: 1240px) { .top { column-gap: .8rem; } .top nav { gap: 0; } .top nav a { padding-inline: .6rem; } .source { font-size: .8125rem; } .readout { grid-area: 3 / 1 / auto / -1; grid-template-columns: repeat(6, auto); justify-self: start; padding: 0 1.25rem .7rem; gap: .3rem 1.1rem; } .stage { grid-template-rows: auto auto auto minmax(0, 1fr); } .board { grid-row: 4; } }
+@media (min-width: 1001px) and (max-width: 1100px) { .readout { grid-template-columns: repeat(3, auto); column-gap: 1.8rem; } .top .source { display: none; } }
 @media (max-width: 1000px) { /* a phone or a small tablet: the question first, then the board, then the rest */
   body { display: block; height: auto; overflow: visible; }
   .top { padding: .6rem 1rem .5rem; gap: .2rem 1rem; }
@@ -243,11 +244,11 @@ table { border-collapse: collapse; width: 100%; font-size: .9375rem; background:
   .desk[data-pane=shift] { display: block; }
   .stage { display: contents; }
   .room { display: flex; flex-direction: column; }
-  .stage h1 { order: 1; padding: 1rem 1rem 0; font-size: clamp(1.75rem, 8.4vw, 3.4rem); }
+  .stage h1 { order: 1; padding: 1rem 1rem 0; font-size: clamp(1.4rem, 8.4vw, 3.4rem); }
   .say { order: 2; padding: .5rem 1rem .8rem; font-size: .9375rem; line-height: 1.4; }
   .desk { order: 3; border: 0; overflow: visible; }
   .board { order: 5; height: max(560px, 80vh); }
-  .readout { order: 4; justify-self: stretch; justify-content: space-between; gap: .6rem 1rem; padding: 1.2rem 1rem .8rem; }
+  .readout { order: 4; justify-self: stretch; justify-content: space-between; gap: .6rem .5rem; padding: 1.2rem 1rem .8rem; }
   .play { left: 1rem; bottom: 6px; width: auto; }
   :is(.field, .outcome, .under, .what, .filters, .count, .page) { padding-inline: 1rem; }
   .block { padding-inline: 1rem; }
@@ -265,4 +266,5 @@ table { border-collapse: collapse; width: 100%; font-size: .9375rem; background:
   .mark-met { grid-area: 1 / 2; }
 }
 @media (max-width: 560px) { .agents { font-size: .8125rem; } .agents :is(th, td) { padding: .5rem .35rem; } }
+@media (max-width: 380px) { .readout { grid-template-columns: repeat(2, auto); justify-content: start; column-gap: 2rem; } }
 @media (forced-colors: active) { .red, .green, .bar i { forced-color-adjust: none; } }

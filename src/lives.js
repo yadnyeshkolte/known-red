@@ -15,11 +15,11 @@ export function lifeOf(records, until) {
   return steps;
 }
 
-/** The hand-checked cases that a visitor can judge on the first page. When several tests failed in the job, the one that explains least stands for it. */
+/** The hand-checked cases that a visitor can judge on the first page. When several tests failed in the job, the one that explains least stands for it, and among equals the one with the longest name: the choice must not depend on the order in which Meko returns the records. */
 export function judged(failures, cases) {
   const byKey = Map.groupBy(failures, (f) => f.key);
   return cases.flatMap((c) => {
-    const mine = failures.filter((f) => f.key && f.repo === c.repo && f.run === c.run && f.job === c.job); if (!mine.length) return [];
+    const mine = failures.filter((f) => f.key && f.repo === c.repo && f.run === c.run && f.job === c.job).sort((a, b) => b.test.length - a.test.length || (a.test + a.key < b.test + b.key ? -1 : 1)); if (!mine.length) return [];
     const asked = mine.map((f) => ({ f, ...decide({ ...f, attempt: 1 }, asOf(byKey.get(f.key), f.at)) })); const { f, verdict } = worst(asked);
     return [{ key: f.key, sha: f.sha, run: f.run, job: f.job, truth: c.truth, verdict }];
   });

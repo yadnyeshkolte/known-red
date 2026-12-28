@@ -59,7 +59,7 @@ export function board({ h, lamps, start, stop, on }) {
   const box = h('div', { class: 'board' }, canvas, plates, line, tip, play);
   const css = getComputedStyle(document.documentElement); const paint = {}; const colour = (name) => paint[name] ??= css.getPropertyValue(name).trim();
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const groups = [...Map.groupBy(lamps, (l) => l.repo)].map(([repo, list]) => ({ repo, lamps: list.sort((a, b) => a.list[0].t - b.list[0].t) }));
+  const groups = [...Map.groupBy(lamps, (l) => l.repo)].map(([repo, list]) => ({ repo, lamps: list.sort((a, b) => a.list[0].t - b.list[0].t || (a.key < b.key ? -1 : 1)) }));
   const byKey = new Map(lamps.map((l) => [l.key, l]));
   const days = Array.from({ length: Math.ceil((stop - start) / DAY) }, () => [0, 0]);
   for (const l of lamps) for (const m of l.list) { const d = days[Math.min(days.length - 1, Math.floor((m.t - start) / DAY))]; d[0]++; if (m.greenAt < Infinity) d[1]++; }
