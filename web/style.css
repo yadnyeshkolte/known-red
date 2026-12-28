@@ -141,6 +141,7 @@ main { flex: 1; min-width: 0; min-height: 0; }
 .line thead th { font-size: .875rem; font-weight: 500; color: var(--slate); padding-top: 0; }
 .line td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .line tbody th { font-stretch: 86%; font-weight: 600; overflow-wrap: anywhere; }
+.line .fold td { color: var(--slate); background: var(--sunk); padding-left: .8rem; }
 .line .said { color: var(--tone); white-space: nowrap; }
 .line .did span { display: inline-flex; align-items: center; gap: .5rem; }
 .told a { color: inherit; }
@@ -319,6 +320,7 @@ button.link { min-height: 2.75rem; padding: 0; border: 0; background: none; colo
   .line tr:not([hidden]) { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: .1rem .6rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }
   .line :is(th, td) { padding: 0; border: 0; }
   .line :is(.said, .did) { grid-column: 2; }
+  .line .fold td { grid-column: 1 / -1; padding: .5rem .8rem; }
 }
 @media (forced-colors: active) { .red, .green, .bar i { forced-color-adjust: none; } }
 

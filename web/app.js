@@ -213,20 +213,24 @@ function story({ f, d }) {
   if (line.length < 2) return null;
   const told = line.map((r) => decide(r, asOf(all, r.at)).verdict); const since = told.indexOf('seen_before');
   const did = (r) => (r.outcome === 'passed_on_rerun' ? ['green', r.firstRerun === 'failed' ? 'Red again, then passed' : 'Passed on a rerun'] : r.outcome === 'failed_again' || r.firstRerun === 'failed' ? ['red', 'Red again'] : [null, 'No rerun recorded']);
-  const few = since > 0 ? Math.min(line.length, Math.max(5, since + 3)) : Math.min(line.length, 6); const rest = line.length - few;
+  // Shown at first: how it began and the moment the answer changed. What lies between is folded into one row.
+  const turn = since > 4 ? since - 1 : 0; const shows = (i) => (turn ? i < 2 || (i >= turn && i < since + 3) : i < Math.max(6, since + 3)); const rest = line.filter((_, i) => !shows(i)).length;
+  const between = told.slice(2, turn); const days = since > 0 ? Math.floor((Math.min(...all.filter((r) => r.outcome === 'passed_on_rerun').map((r) => Date.parse(r.rerunAt))) - Date.parse(line[0].at)) / 864e5) : 0;
+  const open = (e) => { const box = e.target.closest('.scroll'); const next = box.querySelector('tr[hidden]'); for (const tr of box.querySelectorAll('tr[hidden]')) tr.hidden = false; box.querySelector('.fold')?.remove(); box.querySelector('.all')?.remove(); next.querySelector('a')?.focus(); };
   return h('section', { class: 'history', 'aria-labelledby': 'history' }, h('div', { class: 'wide' },
     h('div', { class: 'aside' }, h('h2', { id: 'history' }, `${plural(branches(line), 'branch', 'branches')} hit the same failure`),
       h('p', {}, h('a', { class: 'test', href: `#/f/${items.find((x) => x.f === f)?.id}` }, f.test)),
-      h('p', {}, told[0] === 'no_record' && 'The first one had nothing to go on.', since > 0 && told.slice(since).every((v) => v === 'seen_before') && ' Once a rerun had passed, every later branch could be told.'),
+      h('p', {}, told[0] === 'no_record' && 'The first one had nothing to go on.', since > 0 && told.slice(since).every((v) => v === 'seen_before') && (days > 1 ? ` For ${days} days nobody had proof. Then a rerun passed, and every later branch could be told.` : ' Once a rerun had passed, every later branch could be told.')),
       h('p', { class: 'quiet' }, 'Imported from the project’s GitHub history. The answers are what Known Red gives for that moment, not something an agent was told at the time.',
         f.repo === 'yugabyte/meko' && ' The tested project is Meko’s own code. Meko is also where Known Red keeps its memory.')),
     h('div', { class: 'scroll' }, h('table', { class: 'line' }, h('thead', {}, h('tr', {}, ['Failed on', 'Branch', 'Answer at that moment', 'Then'].map((t) => h('th', { scope: 'col' }, t)))),
-      h('tbody', {}, line.map((r, i) => {
+      h('tbody', {}, line.flatMap((r, i) => {
         const verdict = told[i]; const [mark, then] = did(r);
-        return h('tr', { 'data-verdict': verdict, hidden: i >= few }, h('td', {}, day.format(new Date(r.at))), h('th', { scope: 'row' }, runOf(r, r.branch)),
+        const row = h('tr', { 'data-verdict': verdict, hidden: !shows(i) }, h('td', {}, day.format(new Date(r.at))), h('th', { scope: 'row' }, runOf(r, r.branch)),
           h('td', { class: 'said' }, h('span', { class: 'sign' }, shape(verdict), h('span', { class: 'word' }, SHORT[verdict]))), h('td', { class: 'did' }, h('span', {}, mark && h('i', { class: mark }), then)));
+        return turn && i === turn && between.length ? [h('tr', { class: 'fold' }, h('td', { colspan: 4 }, `${between.length} more failures${new Set(between).size === 1 ? ', each with the same answer' : ''}`)), row] : [row];
       }))),
-      rest > 0 && h('button', { type: 'button', class: 'second all', onclick: (e) => { const body = e.target.parentNode.querySelector('tbody'); const next = body.children[few]; for (const tr of body.children) tr.hidden = false; e.target.remove(); next.querySelector('a')?.focus(); } }, `Show the other ${rest}`))));
+      rest > 0 && h('button', { type: 'button', class: 'second all', onclick: open }, `Show all ${line.length}`))));
 }
 
 /** What is in Meko for this one failure. The text is the memory itself, made by the code that saves it. */
