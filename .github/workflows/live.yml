@@ -3,7 +3,7 @@ name: Live test
 # It only reads those projects. The answers are saved on the "live" branch of this repo.
 on:
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '4,19,34,49 * * * *'
   workflow_dispatch:
 permissions:
   contents: write

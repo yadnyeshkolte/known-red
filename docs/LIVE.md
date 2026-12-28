@@ -12,4 +12,15 @@ These rules were written on 28 December 2026, before the first answer.
 - **What it cannot show:** only jobs that the maintainers chose to rerun can be scored, and they mostly rerun what they already think is flaky.
 - Lines are only added, never changed. Each answer keeps the version of the code that gave it. The result is published on 10 January 2027, whatever it is.
 
+## Changed on 28 December 2026, 14:00 UTC
+
+43 answers were saved by then and none of those jobs had been rerun, so nothing had been scored.
+
+- **More memory.** With only the 303 published failures it had never said "Seen before". From now on it also reads `data/history.jsonl`: 6,411 failed tests from the four projects between 1 November and 28 December. Answers that could use it carry `history`, and the two groups are reported separately.
+- **A second score.** We replayed December and saw that nearly everything people rerun passes in the end, whatever we said, so the first score hardly separates the answers. The second one is: of **all** jobs that got an answer, how many later passed on the same commit, in any attempt. It is shown for "Seen before" and "No earlier record", next to how many were rerun at all, because people choose what they rerun. We hope that share is at least one and a half times as high for "Seen before". The first score stays as it was.
+- **Later attempts are read too.** A job that is red again and passes on a third attempt counts as flaky in the second score, never as a passed first rerun.
+- Older answers are checked less often, to stay within GitHub's limit for requests.
+
+## How it runs
+
 A scheduled GitHub job runs it every 15 minutes and saves the answers on the [`live` branch](https://github.com/yadnyeshkolte/known-red/tree/live). To run it yourself: `node eval/live.js add <folder>` saves new answers, `node eval/live.js score <folder>` reads the reruns and prints the score.

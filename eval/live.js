@@ -11,18 +11,24 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const REPOS = ['vitejs/vite', 'prometheus/prometheus', 'containerd/containerd', 'yugabyte/meko'];
 const MOST = 25; // the same limit as the command line
 const DAY = 864e5;
+const HISTORY = '2026-12-28'; // the day data/history.jsonl was read; saved with each answer that could use it
 
 export const idOf = (a) => `${a.repo} ${a.run} ${a.job}`;
 
+/** The reruns of each answer, first one first. */
+const rerunsOf = (results) => Map.groupBy([...results].sort((x, y) => (x.attempt ?? 2) - (y.attempt ?? 2)), idOf);
+
 /** What the memory holds: the published failures, and those met since, with the rerun results seen so far. */
 export function memory(published, answers, results) {
-  const done = new Map(results.map((r) => [idOf(r), r]));
-  const met = answers.flatMap((a) => a.tests.map(({ test, error }) => {
-    const r = done.get(idOf(a));
-    return { repo: a.repo, test, error, branch: a.branch, sha: a.sha, run: a.run, job: a.job, at: a.at, ...(r?.passed ? { outcome: 'passed_on_rerun', rerunAt: r.rerunAt } : { outcome: 'none' }) }; // red again may be another test, so it says nothing here
-  }));
-  const id = (f) => `${f.repo} ${f.run} ${f.job} ${f.test}`; const all = new Map(met.map((f) => [id(f), f]));
-  for (const f of published) if (!all.has(id(f))) all.set(id(f), f);
+  const reruns = rerunsOf(results); const id = (f) => `${f.repo} ${f.run} ${f.job} ${f.test}`;
+  const all = new Map(published.map((f) => [id(f), f]));
+  for (const a of answers) {
+    const pass = reruns.get(idOf(a))?.find((r) => r.passed); // red again may be another test, so it says nothing here
+    for (const { test, error } of a.tests) {
+      const f = { repo: a.repo, test, error, branch: a.branch, sha: a.sha, run: a.run, job: a.job, at: a.at, ...(pass ? { outcome: 'passed_on_rerun', rerunAt: pass.rerunAt } : { outcome: 'none' }) };
+      if (pass || all.get(id(f))?.outcome !== 'passed_on_rerun') all.set(id(f), f);
+    }
+  }
   return Map.groupBy([...all.values()].filter((f) => normalise(f.error)), keyOf);
 }
 
@@ -37,39 +43,54 @@ export function answer(job, tests, known, now) {
   return { ...job, tests: list.map(({ test, error, verdict }) => ({ test, error, verdict })), answer: worst(list).verdict };
 }
 
-/** The rerun of one job. GitHub also lists jobs that did not run again, with their old start time: those say nothing. */
-export function resultOf(a, jobs) {
+/** One rerun of one job. GitHub also lists jobs that did not run again, with their old times: those say nothing. */
+export function resultOf(a, jobs, attempt = 2, before = []) {
   const j = jobs.find((x) => x.name === a.job);
-  if (!j || j.started_at === a.at || !['success', 'failure'].includes(j.conclusion)) return null;
-  return { repo: a.repo, run: a.run, job: a.job, passed: j.conclusion === 'success', rerunAt: j.completed_at, late: a.saved >= j.completed_at };
+  if (!j || j.started_at === a.at || before.some((r) => r.rerunAt === j.completed_at) || !['success', 'failure'].includes(j.conclusion)) return null;
+  return { repo: a.repo, run: a.run, job: a.job, attempt, passed: j.conclusion === 'success', rerunAt: j.completed_at, late: a.saved >= j.completed_at };
 }
 
+/** For each answer: how many jobs, how many first reruns and how many of those passed, and how many jobs ever passed on the same commit. */
 export function tally(answers, results) {
-  const done = new Map(results.map((r) => [idOf(r), r])); const out = {};
+  const reruns = rerunsOf(results); const out = {};
   for (const a of answers) {
-    const o = out[a.answer] ??= { answers: 0, rerun: 0, passed: 0, late: 0 }; const r = done.get(idOf(a)); o.answers++;
-    if (r?.late) o.late++; else if (r) { o.rerun++; if (r.passed) o.passed++; }
+    const o = out[a.answer] ??= { answers: 0, rerun: 0, passed: 0, flaky: 0, late: 0 }; const [first, ...later] = reruns.get(idOf(a)) ?? []; o.answers++;
+    if (first?.late) o.late++;
+    else if (first) { o.rerun++; if (first.passed) o.passed++; if (first.passed || later.some((r) => r.passed)) o.flaky++; }
   }
   return out;
 }
 
+/** GitHub allows 1,000 requests an hour, so old answers take turns: new ones in every pass, after 6 hours in one of 4, after 2 days in one of 24. */
+export function due(a, now, asked = now) {
+  const age = asked - Date.parse(a.at); const turn = age < DAY / 4 ? 1 : age < 2 * DAY ? 4 : 24;
+  return (a.run + Math.floor(now / 9e5)) % turn === 0;
+}
+
 const lines = (file) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 
-async function score(answers, results, save) {
-  const done = new Set(results.map(idOf)); const open = answers.filter((a) => !done.has(idOf(a)) && Date.now() - Date.parse(a.at) < 14 * DAY);
+async function score(answers, results, save, all) {
+  const reruns = rerunsOf(results); const now = Date.now();
+  const open = answers.filter((a) => !reruns.get(idOf(a))?.some((r) => r.passed) && now - Date.parse(a.at) < 14 * DAY && (all || due(a, now)));
   await pool([...Map.groupBy(open, (a) => `${a.repo} ${a.run}`).values()], 4, async (list) => {
     const { repo, run } = list[0];
     try {
-      const r = await api(`repos/${repo}/actions/runs/${run}`);
-      if (r.run_attempt < 2 || (r.run_attempt === 2 && r.status !== 'completed')) return;
-      const { jobs } = await api(`repos/${repo}/actions/runs/${run}/attempts/2/jobs?per_page=100`);
-      for (const a of list) { const x = resultOf(a, jobs); if (x) save(x); }
+      const r = await api(`repos/${repo}/actions/runs/${run}`); const last = r.status === 'completed' ? r.run_attempt : r.run_attempt - 1;
+      const seen = Math.min(...list.map((a) => Math.max(1, ...(reruns.get(idOf(a)) ?? []).map((x) => x.attempt ?? 2))));
+      for (let n = seen + 1; n <= last; n++) {
+        const { jobs } = await api(`repos/${repo}/actions/runs/${run}/attempts/${n}/jobs?per_page=100`);
+        for (const a of list) {
+          const before = results.filter((x) => idOf(x) === idOf(a));
+          if (before.some((x) => x.passed || (x.attempt ?? 2) >= n)) continue;
+          const x = resultOf(a, jobs, n, before); if (x) save(x);
+        }
+      }
     } catch (e) { console.error(`${repo} ${run}: ${e.message}`); } // the next pass asks again
   });
 }
 
 async function add(answers, results, save, version) {
-  const published = JSON.parse(readFileSync(join(ROOT, 'data/failures.json'), 'utf8')); const known = memory(published, answers, results);
+  const published = [...JSON.parse(readFileSync(join(ROOT, 'data/failures.json'), 'utf8')), ...lines(join(ROOT, 'data/history.jsonl'))]; const known = memory(published, answers, results);
   const have = new Set(answers.map((a) => `${a.repo} ${a.run}`)); const since = new Date(Date.now() - 2 * DAY).toISOString().slice(0, 10);
   for (const repo of REPOS) {
     try {
@@ -81,7 +102,7 @@ async function add(answers, results, save, version) {
           for (const j of jobs.filter((x) => x.conclusion === 'failure' && !status.includes(x.name))) {
             const job = { repo, run: r.id, job: j.name, branch: cleanBranch(branchOf(repo, r)), sha: r.head_sha, at: j.started_at };
             const now = new Date().toISOString(); const tests = failures.filter((f) => f.job === j.name);
-            save({ saved: now, version, ...answer(job, tests, known, now) });
+            save({ saved: now, version, history: HISTORY, ...answer(job, tests, known, now) });
           }
         } catch (e) { console.error(`${repo} ${r.id}: ${e.message}`); }
       });
@@ -96,7 +117,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const files = { answers: join(folder, 'answers.jsonl'), results: join(folder, 'results.jsonl') };
   const answers = lines(files.answers); const results = lines(files.results);
   const saver = (list, file) => (x) => { list.push(x); appendFileSync(file, `${JSON.stringify(x)}\n`); };
-  await score(answers, results, saver(results, files.results));
+  await score(answers, results, saver(results, files.results), what === 'score');
   if (what === 'add') await add(answers, results, saver(answers, files.answers), execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim());
-  console.log(new Date().toISOString(), `${answers.length} answers, ${results.length} reruns`); console.table(tally(answers, results));
+  console.log(new Date().toISOString(), `${answers.length} answers, ${results.length} reruns`);
+  for (const [name, list] of Object.entries({ 'with the first 303 failures': answers.filter((a) => !a.history), 'with the history since 1 November': answers.filter((a) => a.history) })) { console.log(name); console.table(tally(list, results)); }
 }
