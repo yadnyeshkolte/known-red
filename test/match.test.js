@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalise, keyOf, cleanBranch, decide, worst } from '../src/match.js';
+import { normalise, keyOf, cleanBranch, decide, worst, asOf } from '../src/match.js';
 import { readTarget } from '../src/github.js';
 import { report } from '../src/report.js';
 
@@ -114,4 +114,11 @@ test('an outside server that did not answer: same rules, words that fit', () => 
   const main = decide(mine, ['aaaaaaaaaa', 'bbbbbbbbbb'].map((sha) => ({ ...c, branch: 'main', sha, at: at(4), outcome: 'none' })));
   assert.equal(main.verdict, 'main_broken'); assert.match(main.advice, /outside this repo/); assert.doesNotMatch(main.advice, /update your branch/);
   assert.equal(decide(mine, [{ ...c, test: 'Connection to dl.k8s.io', branch: 'one', sha: 'aaaaaaaaaa', at: at(4), outcome: 'passed_on_rerun' }]).verdict, 'no_record'); // another server proves nothing
+});
+
+test('the memory as it was: no later failure, and no rerun result before that rerun had finished', () => {
+  const r = { repo: 'o/r', at: '2026-12-01T10:00:00Z', outcome: 'passed_on_rerun', rerunAt: '2026-12-01T12:00:00Z' };
+  assert.deepEqual(asOf([r], '2026-12-01T09:00:00Z'), []);
+  assert.equal(asOf([r], '2026-12-01T11:00:00Z')[0].outcome, 'none'); assert.equal(asOf([r], '2026-12-01T12:00:00Z')[0].outcome, 'passed_on_rerun');
+  const { rerunAt, ...old } = r; assert.equal(asOf([old], '2026-12-01T11:00:00Z')[0].outcome, 'passed_on_rerun'); // saved before the time was kept
 });

@@ -15,9 +15,9 @@ import { keyOf, sameFailure, cleanBranch } from './match.js';
 
 const AGENT = 'known_red:ci';
 const FIELDS = {
-  failure: ['kind', 'rid', 'key', 'repo', 'test', 'error', 'branch', 'sha', 'run', 'job', 'at', 'outcome', 'log', 'by'],
+  failure: ['kind', 'rid', 'key', 'repo', 'test', 'error', 'branch', 'sha', 'run', 'job', 'at', 'outcome', 'rerunAt', 'log', 'by'],
   log: ['kind', 'rid', 'key', 'of', 'log', 'at', 'by'],
-  outcome: ['kind', 'rid', 'key', 'of', 'outcome', 'at', 'by'],
+  outcome: ['kind', 'rid', 'key', 'of', 'outcome', 'rerunAt', 'at', 'by'],
   proposal: ['kind', 'rid', 'key', 'repo', 'test', 'error', 'text', 'pr', 'at', 'by'],
   review: ['kind', 'rid', 'key', 'of', 'approved', 'at'],
   cause: ['kind', 'rid', 'key', 'repo', 'test', 'text', 'pr', 'at', 'merged', 'by'],
@@ -94,7 +94,7 @@ export class Ledger {
 
   addOutcome(failure, outcome, at = new Date().toISOString()) {
     const r = toRecord(failure);
-    return this.write({ kind: 'outcome', rid: `${r.rid}#${outcome}`, key: r.key, of: r.rid, outcome, at, by: this.by },
+    return this.write({ kind: 'outcome', rid: `${r.rid}#${outcome}`, key: r.key, of: r.rid, outcome, rerunAt: failure.rerunAt, at, by: this.by },
       `Rerun result for CI failure ${r.key}. ${r.repo} test ${r.test}. ${OUTCOME_TEXT[outcome]}`);
   }
 
@@ -217,14 +217,14 @@ export class Ledger {
     return { failures: join(rows.flatMap((m) => (FIELDS[m.kind] ? [pick(m, FIELDS[m.kind])] : []))).failures, causes };
   }
 
-  /** Neither kind of Meko can list one conversation, so this reads every record. Meko Cloud needs one call per record, so there it can open only those whose text starts a certain way. */
+  /** Neither kind of Meko can list one conversation, so this reads every record. On Meko Cloud the list holds them, except records saved before 28 December 2026: those need one call each, so there it can read only those whose text starts a certain way. */
   readAll(start = '') { return this.canPage ? this.readPages(start) : this.readByKey(); }
 
   async readPages(start) {
     const list = (await this.pages({}, 'memories')).filter((m) => typeof m.data !== 'string' || m.data.startsWith(start));
     // Records never change once saved, so each one is read only once.
     return pool(list, 8, async (m) => {
-      if (m.is_mine === false) return inText(m) ?? {}; // Meko refuses to open it
+      const said = inText(m); if (said || m.is_mine === false) return said ?? {}; // Meko refuses to open someone else's
       if (!this.read.has(m.id)) this.read.set(m.id, readMeta((await this.ask('memory_get_by_id', { memory_id: m.id })).metadata));
       return this.read.get(m.id);
     });
@@ -278,9 +278,9 @@ export class Ledger {
 /** Applies outcome and log records to their failures and drops repeats of the same record. */
 export function join(rows) {
   const by = (kind) => [...new Map(rows.filter((r) => r.kind === kind).map((r) => [r.rid, r])).values()];
-  const late = new Map(by('outcome').sort((a, b) => (a.at < b.at ? -1 : 1)).map((o) => [o.of, o.outcome]));
+  const late = new Map(by('outcome').sort((a, b) => (a.at < b.at ? -1 : 1)).map((o) => [o.of, { outcome: o.outcome, rerunAt: o.rerunAt }]));
   const logs = new Map(by('log').map((l) => [l.of, l.log]));
   return {
-    failures: by('failure').map((f) => pick({ ...f, outcome: late.get(f.rid) ?? f.outcome, log: f.log ?? logs.get(f.rid) }, FIELDS.failure)),
+    failures: by('failure').map((f) => pick({ ...f, ...late.get(f.rid), log: f.log ?? logs.get(f.rid) }, FIELDS.failure)),
   };
 }

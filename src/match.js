@@ -85,6 +85,9 @@ const ON_CONNECTION = {
 // From "most likely yours" to "least likely yours". A run is only as excusable as its worst test.
 const ORDER = ['failed_again', 'no_record', 'seen_unproven', 'main_broken', 'seen_before'];
 
+/** The memory as it was at one moment: later failures are gone, and a rerun that had not finished has no result yet. For replaying history. */
+export const asOf = (records, time) => records.filter((r) => r.at <= time).map((r) => (r.rerunAt > time ? { ...r, outcome: 'none' } : r));
+
 /**
  * @param failure {repo,test,error,branch,sha,at,attempt}
  * @param records earlier failures, each {repo,test,error,branch,sha,at,outcome}
