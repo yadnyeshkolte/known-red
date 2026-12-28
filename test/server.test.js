@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
@@ -23,4 +24,9 @@ test('the local server only answers its own pages', async (t) => {
   assert.equal((await ask('/api/check', { method: 'POST', body: '{"link":"x"}', headers: { 'content-type': 'text/plain' } })).code, 405);
   assert.equal((await ask('/api/check', { method: 'POST', body: '{"link":"x"}', headers: { 'content-type': 'application/json' } })).code, 200);
   assert.deepEqual(seen, ['x']);
+});
+
+test('the page and the data it reads have the same form number', () => {
+  const form = (file, find) => readFileSync(new URL(file, import.meta.url), 'utf8').match(find)[1];
+  assert.equal(form('../web/app.js', /const FORM = (\d+)/), form('../src/server.js', /form: (\d+)/));
 });

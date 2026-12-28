@@ -30,7 +30,7 @@ export async function snapshot(ledger, live) {
   const failures = all.failures.map(({ kind, rid, ...f }) => f); // the page needs neither, and there are thousands
   const agents = sums(await json('eval/codex.json'));
   const test = replay(await json('data/failures.json'), await json('eval/cases.json')).map(({ truth, verdict }) => ({ truth, verdict }));
-  return { live, engine: ledger.engine, taken: new Date().toISOString(), failures, causes, test, agents, december: december(), blind };
+  return { form: 2, live, engine: ledger.engine, taken: new Date().toISOString(), failures, causes, test, agents, december: december(), blind };
 }
 
 export async function build(ledger) {

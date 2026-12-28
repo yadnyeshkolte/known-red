@@ -417,10 +417,13 @@ function route() {
   else if (inside) (pick ? document.getElementById('detail') : app).focus({ preventScroll: true });
   shown = name;
 }
-async function load() {
-  const res = await fetch('data.json');
-  if (!res.ok) throw new Error();
-  data = await res.json(); prepare();
+const FORM = 2; // the form of data.json that this page can read, the same number as in src/server.js
+/** Tries again when the connection drops, and in the minute after an update, when the old data can still come with the new page. */
+async function load(tries = 0) {
+  let found;
+  try { const res = await fetch('data.json', tries ? { cache: 'reload' } : {}); if (res.ok) found = await res.json(); } catch { /* below */ }
+  if (found?.form !== FORM) { if (tries === 4) throw new Error(); await new Promise((r) => setTimeout(r, 500 * 2 ** tries)); return load(tries + 1); }
+  data = found; prepare();
   document.getElementById('source').textContent = `${data.live ? 'Live from' : 'Copy of'} ${data.engine}, ${day.format(new Date(data.taken))}`;
 }
 const showTip = (e) => {
@@ -436,4 +439,4 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') tip.hidden
 document.addEventListener('scroll', () => { tip.hidden = true; }, true);
 addEventListener('hashchange', route);
 document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefault(); (document.getElementById('detail') ?? app).focus(); }); // keeps the page's own address
-load().then(route, () => app.replaceChildren(h('p', { class: 'loading' }, 'The failure history could not be read. If you run this yourself, check the terminal for the reason.')));
+load().then(route, () => app.replaceChildren(h('p', { class: 'loading' }, 'The failure history could not be read. Check your connection and load the page again. If you run this yourself, the terminal shows the reason.')));
