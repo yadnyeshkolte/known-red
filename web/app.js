@@ -1,6 +1,7 @@
 import { decide, worst, sameFailure, keyOf, VERDICTS } from './lib/match.js';
 import { parseLog } from './lib/parse.js';
 import { report } from './lib/report.js';
+import { wall } from './wall.js';
 
 const app = document.getElementById('app');
 const tip = document.getElementById('tip');
@@ -36,6 +37,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const runLink = (f) => (/^[\w.-]+\/[\w.-]+$/.test(f.repo) && /^[1-9]\d*$/.test(f.run) ? `https://github.com/${f.repo}/actions/runs/${f.run}` : null);
 const safeLink = (u) => (/^https:\/\/github\.com\//.test(u ?? '') ? u : null);
 const RERUN = { passed_on_rerun: 'A rerun of the same commit passed', failed_again: 'A rerun failed again', none: 'No rerun recorded' };
+const FIELD = { seen_before: 'Seen before', main_broken: 'Main is broken too', seen_unproven: 'Seen, but not proven', failed_again: 'Red again', no_record: 'No earlier record' };
 const SHORT = { seen_before: 'Seen before', main_broken: 'Main is broken', seen_unproven: 'Not proven flaky', failed_again: 'Red again', no_record: 'No earlier record' };
 
 let data; let items = []; let byId = new Map(); let byKey = new Map();
@@ -236,7 +238,8 @@ function memoryLoop(x) {
 }
 
 function home() {
-  const promise = h('h1', {}, 'Before a coding agent fixes a failed test, Known Red checks a shared memory: did it already fail the same way on another branch?');
+  const promise = h('header', { class: 'wide opening' }, h('h1', {}, 'A check went red. Did you break it?'),
+    h('p', {}, 'Known Red is a shared memory of failed checks, kept in Meko. A coding agent asks it before it changes any code. Drag the line to ask on another day.'));
   const x = example();
   const more = h('p', { class: 'actions' }, items.length > 0 && h('a', { class: 'button', href: '#/failures' }, `See all ${plural(items.length, 'failure')}`), h('a', { class: 'button plain', href: '#/try' }, 'Check a failure'));
   if (!x) {
@@ -244,10 +247,7 @@ function home() {
       : 'This memory is empty. Fill it from a project’s recent history: node src/cli.js learn owner/repo'), more));
   }
   const { f, d } = x;
-  return h('div', { class: 'home' }, h('div', { class: 'wide' }, promise,
-    h('div', { class: 'first' },
-      h('section', { id: 'detail', tabindex: '-1', 'aria-label': 'A real example' }, h('div', { class: 'what' }, h('h2', {}, f.test), h('p', {}, `${f.repo}, branch ${f.branch}, `, runOf(f, `run on ${day.format(new Date(f.at))}`))), answerBox(d, 'h3'), more),
-      branchMap(f, d))),
+  return h('div', { class: 'home' }, promise, wall({ h, shape, items, byKey, first: x, end: data.taken, words: FIELD }), h('div', { class: 'wide' }, more),
     memoryLoop(x),
     h('section', { class: 'wide told', 'aria-labelledby': 'told' }, h('h2', { id: 'told' }, 'A person and an agent get the same answer'),
       h('p', { class: 'lead' }, `Both are about ${f.test} on ${f.branch}. A coding agent can ask through a tool call, before it changes any code.`),

@@ -227,12 +227,21 @@ test('similar fixes never show a raw record', async () => {
   assert.equal(notes.length, 1); assert.doesNotMatch(notes[0], /Record: /);
 });
 
-test('listing what waits for approval opens only the proposals and decisions', async () => {
+test('reading everything opens only the records that were saved before their text held them', async () => {
   const meko = fakeMeko(); const ledger = await new Ledger(meko).open();
   for (let i = 0; i < 5; i++) await ledger.addFailure({ ...f, test: `Test${i}` });
   await ledger.propose({ ...f, text: 'It reads the clock twice.' });
-  assert.equal((await new Ledger(meko).open().then((l) => l.proposals())).length, 1);
-  assert.equal(meko.opened.length, 1);
+  const read = async (what) => (await new Ledger(meko).open())[what]();
+  assert.equal((await read('proposals')).length, 1); assert.equal((await read('all')).failures.length, 5); assert.equal(meko.opened.length, 0);
+  for (const row of meko.rows.slice(-3)) row.memory = row.memory.split('\nRecord: ')[0]; // two failures and the proposal, as saved before 28 December 2026
+  assert.equal((await read('proposals')).length, 1); assert.equal(meko.opened.length, 1);
+  assert.equal((await read('all')).failures.length, 5); assert.equal(meko.opened.length, 4);
+});
+
+test('the time a rerun finished is kept, also when the result came after the failure was saved', async () => {
+  const ledger = await new Ledger(fakeMeko()).open(); const rerunAt = '2026-12-01T03:00:00Z';
+  await remember(ledger, [{ ...f, outcome: 'passed_on_rerun', rerunAt }, { ...mine }]); await remember(ledger, [{ ...mine, outcome: 'failed_again', rerunAt }]);
+  assert.deepEqual((await ledger.all()).failures.map((r) => [r.outcome, r.rerunAt]).sort(), [['failed_again', rerunAt], ['passed_on_rerun', rerunAt]]);
 });
 
 /** Two people, each with a key of their own, in one datapack. */

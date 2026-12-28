@@ -93,9 +93,9 @@ export async function readRerun(repo, id) {
   const [first, last] = await Promise.all([failuresIn(repo, r, 1), failuresIn(repo, r, r.run_attempt)]);
   if (first.trouble || last.trouble) throw first.trouble ?? last.trouble; // half a comparison would leave out reruns that failed again
   return first.failures.flatMap((f) => {
-    const job = last.jobs.find((j) => j.name === f.job)?.conclusion;
-    if (job === 'success') return [{ ...f, outcome: 'passed_on_rerun' }];
-    if (last.failures.some((x) => x.job === f.job && x.test === f.test)) return [{ ...f, outcome: 'failed_again' }];
+    const { conclusion: job, completed_at: rerunAt } = last.jobs.find((j) => j.name === f.job) ?? {};
+    if (job === 'success') return [{ ...f, outcome: 'passed_on_rerun', rerunAt }];
+    if (last.failures.some((x) => x.job === f.job && x.test === f.test)) return [{ ...f, outcome: 'failed_again', rerunAt }];
     return []; // cancelled, skipped or red for another reason: proves nothing
   });
 }
