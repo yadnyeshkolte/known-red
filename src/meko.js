@@ -20,8 +20,9 @@ export function settings({ local = false } = {}) {
 }
 
 export class Meko {
-  constructor({ url, token, fetch: f = fetch }) {
-    Object.assign(this, { url, token, fetch: f, id: 0, session: null, wait: 1000 });
+  /** patient: how often to wait when Meko says that this key asked too much. Not for an agent's question, which must not hang for a minute. */
+  constructor({ url, token, fetch: f = fetch, patient = 0 }) {
+    Object.assign(this, { url, token, fetch: f, patient, id: 0, session: null, wait: 1000 });
   }
 
   async connect() {
@@ -77,12 +78,14 @@ export class Meko {
 
   can(tool, argument) { return Boolean(this.tools.get(tool)?.inputSchema?.properties?.[argument]); }
 
-  async call(name, args) {
+  async call(name, args, tries = 0) {
     const r = await this.rpc('tools/call', { name, arguments: args });
     const text = (r.content ?? []).map((c) => c.text ?? '').join('\n');
     if (r.isError) throw new Error(`${name}: ${text.slice(0, 300)}`);
     let out;
     try { out = JSON.parse(text); } catch { throw new Error(`${name}: ${text.slice(0, 300)}`); }
+    const later = out?.error && /too many requests.*retry after (\d+) ?s/i.exec(out.detail ?? ''); // sent as a normal answer, not as a 429
+    if (later && tries < this.patient) { await sleep((Number(later[1]) + 1) * this.wait); return this.call(name, args, tries + 1); }
     if (out?.error) throw new Error(`${name}: ${out.detail ?? out.error}`);
     return out;
   }

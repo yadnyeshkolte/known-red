@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { PassThrough } from 'node:stream';
-import { Ledger, join } from '../src/ledger.js';
+import { Ledger, join, toRecord } from '../src/ledger.js';
 import { explained, firstRerunOf } from '../src/github.js';
 import { checkFailure, remember, save } from '../src/check.js';
 import { mcp } from '../src/mcp.js';
@@ -404,4 +404,10 @@ test('the first rerun is the first time the job really ran again', () => {
   const j = (started_at, conclusion, completed_at) => [{ name: 'unit', started_at, conclusion, completed_at }];
   assert.deepEqual(firstRerunOf('unit', '1', [j('1', 'failure', '2'), j('3', 'failure', '4'), j('5', 'success', '6')]), { firstRerun: 'failed', firstRerunAt: '4' });
   assert.deepEqual(firstRerunOf('unit', '1', [j('3', 'cancelled', '4')]), {});
+});
+
+test('a zero byte in the test output does not stop the record from being saved', () => {
+  const f = { repo: 'o/r', run: 1, job: 'go', test: 'TestA', branch: 'b', sha: 'a', at: '2026-11-05T10:00:00Z' };
+  const r = toRecord({ ...f, error: 'got \0 but wanted one' });
+  assert.equal(r.error, 'got  but wanted one'); assert.equal(r.key, toRecord({ ...f, error: r.error }).key);
 });

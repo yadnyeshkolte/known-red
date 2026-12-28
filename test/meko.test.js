@@ -26,3 +26,10 @@ test('a read is sent again when the connection drops, a write never is', async (
   sent.length = 0;
   await assert.rejects(meko.call('memory_add', {}), /Cannot reach Meko/); assert.equal(sent.length, 1);
 });
+
+test('when Meko says "too many requests", only a patient client waits and asks again', async () => {
+  let sent = 0; const busy = async () => { const text = ++sent % 3 ? '{"error":"rate_limited","detail":"too many requests for this token; retry after 2s"}' : '{"total":1}'; return new Response(JSON.stringify({ result: { content: [{ type: 'text', text }] } })); };
+  const meko = new Meko({ url: CLOUD, token: 'k', fetch: busy, patient: 3 }); meko.wait = 1;
+  assert.equal((await meko.call('memory_get_all', {})).total, 1); assert.equal(sent, 3);
+  await assert.rejects(new Meko({ url: CLOUD, token: 'k', fetch: busy }).call('memory_get_all', {}), /too many requests/); assert.equal(sent, 4);
+});

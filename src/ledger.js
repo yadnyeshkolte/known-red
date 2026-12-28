@@ -28,7 +28,7 @@ const HEX = [...'0123456789abcdef'];
 const readMeta = (m) => (typeof m === 'string' ? JSON.parse(m) : m ?? {});
 /** The record written on the last line of a memory's text. Everything above it can hold a stranger's words. */
 const inText = (m) => { try { const r = JSON.parse(m.data.match(/\nRecord: (\{[^\n]*\})\s*$/)[1]); return pick(r, FIELDS[r.kind]); } catch { return undefined; } };
-const pick = (o, names) => Object.fromEntries(names.filter((n) => o[n] !== undefined).map((n) => [n, o[n]]));
+const pick = (o, names) => Object.fromEntries(names.filter((n) => o[n] !== undefined).map((n) => [n, typeof o[n] === 'string' ? o[n].replaceAll('\0', '') : o[n]])); // Meko Cloud refuses a text with a zero byte, and test output can hold one
 /** Does a rerun tell us something that this record does not say yet? */
 export const isNews = (f, known) => (f.outcome ?? 'none') !== 'none' && f.outcome !== known.outcome || Boolean(f.firstRerun) && f.firstRerun !== known.firstRerun;
 
