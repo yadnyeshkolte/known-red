@@ -12,7 +12,7 @@ These rules were written on 28 December 2026, before the first answer.
 - **What it cannot show:** only jobs that the maintainers chose to rerun can be scored, and they mostly rerun what they already think is flaky.
 - Lines are only added, never changed. Each answer keeps the version of the code that gave it. The result is published on 10 January 2027, whatever it is.
 
-## Changed on 28 December 2026, 14:00 UTC
+## Changed on 28 December 2026, 13:50 UTC
 
 43 answers were saved by then and none of those jobs had been rerun, so nothing had been scored.
 
