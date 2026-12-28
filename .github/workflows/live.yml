@@ -1,0 +1,36 @@
+name: Live test
+# Answers new red checks of four public projects before their rerun, and scores the answers afterwards. Rules: docs/LIVE.md.
+# It only reads those projects. The answers are saved on the "live" branch of this repo.
+on:
+  schedule:
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: live
+jobs:
+  live:
+    if: github.repository == 'yadnyeshkolte/known-red'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: live
+          path: out
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node eval/live.js add out
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Save the answers
+        if: always()
+        working-directory: out
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet || { git commit -qm "Live answers" && git push -q; }

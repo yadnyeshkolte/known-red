@@ -195,13 +195,18 @@ export class Ledger {
   get canPage() { return this.meko.can('memory_get_all', 'page'); }
 
   /** Looks in this failure's own case, then checks every record again. */
-  async find(failure, limit = 100) {
+  async find(failure, limit = 1000) { // the most often seen failure so far came back 151 times in one month
     const key = keyOf(failure);
     if (!key) return { failures: [], causes: [] };
-    const [{ results = [] }, causes, team] = await Promise.all([
-      this.ask('memory_search', { query: `CI failure ${key}. ${failure.repo} test ${failure.test}`.slice(0, 900), run_id: this.caseOf(key), limit }), this.causes(), this.team(),
-    ]);
-    const all = [...results.map((r) => readMeta(r.metadata)), ...team];
+    const query = `CI failure ${key}. ${failure.repo} test ${failure.test}`.slice(0, 900);
+    // Meko on a computer never gives more than 100 records at once, but it can leave out the ones we have. Meko Cloud gives as many as asked for and has no filters.
+    const search = async (had) => {
+      const { results = [] } = await this.ask('memory_search', { query, run_id: this.caseOf(key), limit, ...(had.length && { filters: JSON.stringify({ rid: { nin: had.map((r) => r.rid) } }) }) });
+      const got = results.map((r) => readMeta(r.metadata)); const all = [...had, ...got];
+      return got.length >= 100 && all.length < limit && this.meko.can('memory_search', 'filters') ? search(all) : all;
+    };
+    const [mine, causes, team] = await Promise.all([search([]), this.causes(), this.team()]);
+    const all = [...mine, ...team];
     const exact = all.filter((m) => m.key === key && (m.kind !== 'failure' || sameFailure(failure, m)));
     return { ...join(exact), causes: causes.filter((c) => c.key === key).sort((a, b) => (a.at < b.at ? -1 : 1)) }; // newest last
   }
@@ -225,22 +230,39 @@ export class Ledger {
     });
   }
 
-  /** Keys are spread evenly, so asking for one first digit at a time gives small groups. A full group is split again. One whole key cannot be split, so there it asks for the records it has not had yet. */
+  /**
+   * Keys are spread evenly, so asking for one first digit at a time gives small groups. A full group is split again. One whole key cannot be split, so there it asks for the records it has not had yet.
+   * Meko leaves out memories whose text is too far from the question. So when some are missing it asks again, in words closer to theirs.
+   */
   async readByKey() {
-    const MOST = 100;
-    const rest = async (key, got) => {
-      const { results } = await this.ask('memory_search', { query: 'CI failure', limit: MOST, filters: JSON.stringify({ AND: [{ key }, { rid: { nin: got.map((r) => readMeta(r.metadata).rid) } }] }) });
-      return results.length ? rest(key, [...got, ...results]) : got;
-    };
-    const group = async (start) => {
-      const { results } = await this.ask('memory_search', { query: 'CI failure', limit: MOST, filters: JSON.stringify({ key: { contains: start } }) });
-      if (results.length === MOST && start.length === 18) return rest(start, results);
-      return results.length < MOST ? results : (await pool(HEX, 4, (d) => group(start + d))).flat();
-    };
-    const rows = (await pool(HEX, 4, (d) => group(`kr${d}`))).flat();
+    const MOST = 100; const rows = new Map();
     const { total } = await this.ask('memory_get_all', {});
-    if (rows.length < total) throw new Error(`Meko listed ${rows.length} of ${total} memories. Use a datapack that only Known Red writes to.`);
-    return rows.map((r) => readMeta(r.metadata));
+    const gather = async (query) => {
+      const search = async (filters) => {
+        const { results } = await this.ask('memory_search', { query, limit: MOST, filters: JSON.stringify(filters) });
+        for (const r of results) rows.set(r.id, readMeta(r.metadata));
+        return results;
+      };
+      const rest = async (key, had) => {
+        const results = await search({ AND: [{ key }, { rid: { nin: had } }] });
+        if (results.length) await rest(key, [...had, ...results.map((r) => readMeta(r.metadata).rid)]);
+      };
+      const group = async (start) => {
+        const results = await search({ key: { contains: start } });
+        if (results.length < MOST) return;
+        if (start.length === 18) return rest(start, results.map((r) => readMeta(r.metadata).rid));
+        await pool(HEX, 4, (d) => group(start + d));
+      };
+      await pool(HEX, 4, (d) => group(`kr${d}`));
+    };
+    await gather('CI failure');
+    const asked = new Set();
+    while (rows.size < total) {
+      const next = [...new Set([...rows.values()].map((r) => r.repo).filter(Boolean))].flatMap((repo) => [`${repo} test failed with: Error`, `${repo} test failed with: AssertionError: expected, received. No rerun recorded.`, `Rerun result for CI failure. ${repo} test. A rerun of the same commit passed.`]).find((q) => !asked.has(q));
+      if (!next) throw new Error(`Meko listed ${rows.size} of ${total} memories. Use a datapack that only Known Red writes to.`);
+      asked.add(next); await gather(next);
+    }
+    return [...rows.values()];
   }
 
   /** Saves why an agent was told what it was told, next to earlier answers about the same failure. */

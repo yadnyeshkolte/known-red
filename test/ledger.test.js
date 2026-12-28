@@ -25,15 +25,17 @@ function fakeMeko({ cloud = true } = {}) {
   const started = new Map();
   const as = (user) => ({
     as, docs, opened, async upload(slot, bytes) { docs.set(slot.key, String(bytes)); },
-    shared, turns, get rows() { return rows; }, metaAsText: cloud, can: () => cloud,
+    shared, turns, get rows() { return rows; }, metaAsText: cloud, can: (tool, argument) => (argument === 'filters' ? !cloud : cloud),
     async call(tool, a) {
       const own = (row) => row.user === user;
       if (tool === 'conversation_create') { assert.ok(!('conversation_id' in a), 'Meko Cloud refuses arguments it does not know'); const id = a.session_id ?? `c${++n}`; if ((started.get(id) ?? user) !== user) throw new Error(`conversation_create: Conversation ${id} not found`); started.set(id, user); return { id }; }
       if (tool === 'datapack_list') return [{ datapack_id: 'p1', datapack_name: 'ci-failures' }];
       if (tool === 'memory_add') { filed.add(a.conversation_id); rows.push({ id: `m${++n}`, user, memory: a.text, metadata: a.metadata, conversation: a.conversation_id, user_email: 'someone@example.com' }); return { results: [{ id: `m${n}` }] }; }
       if (tool === 'memory_search') {
-        const start = a.filters && JSON.parse(a.filters).key.contains;
-        return { results: rows.filter((r) => own(r) && (!start || r.metadata.key.includes(start)) && (!a.run_id || r.conversation === a.run_id)).slice(0, a.limit) };
+        const parts = a.filters ? [JSON.parse(a.filters)].flatMap((f) => f.AND ?? [f]) : []; // {key:{contains}}, {key} or {rid:{nin}}
+        const fits = (m) => parts.every((p) => (p.rid ? !p.rid.nin.includes(m.rid) : p.key.contains ? m.key.includes(p.key.contains) : m.key === p.key));
+        const near = (r) => !r.memory.includes('TestOdd') || a.query.includes('test failed with') || a.query.includes('TestOdd'); // Meko leaves out memories that are too far from the question
+        return { results: rows.filter((r) => own(r) && near(r) && fits(r.metadata) && (!a.run_id || r.conversation === a.run_id)).slice(0, cloud ? a.limit : Math.min(a.limit, 100)) };
       }
       if (tool === 'memory_promote') {
         const row = rows.find((r) => r.id === a.memory_ids[0]); rows = rows.filter((r) => r !== row);
@@ -373,4 +375,19 @@ test('a status job is excused only when every other job is accounted for', () =>
   assert.deepEqual(explained([gate], [unit, j('e2e', 'timed_out', 1, 3), gate]), []);
   assert.deepEqual(explained([gate], [unit, gate], 101), []); // GitHub lists 100 jobs at a time
   assert.deepEqual(explained([gate], [j('late', 'failure', 4, 6), gate]), []);
+});
+
+test('reading everything asks in other words when Meko leaves out records that are far from the question', async () => {
+  const ledger = await new Ledger(fakeMeko({ cloud: false })).open();
+  await ledger.addFailure(f); await ledger.addFailure({ ...f, test: 'TestOdd' });
+  assert.deepEqual((await ledger.all()).failures.map((r) => r.test).sort(), [f.test, 'TestOdd'].sort());
+});
+
+test('a failure that came back more than 100 times is found completely', async () => {
+  for (const cloud of [true, false]) {
+    const ledger = await new Ledger(fakeMeko({ cloud })).open();
+    for (let i = 0; i < 130; i++) await ledger.addFailure({ ...f, run: 1000 + i, outcome: i === 129 ? 'passed_on_rerun' : 'none' });
+    const { failures } = await ledger.find(f);
+    assert.equal(failures.length, 130); assert.ok(failures.some((r) => r.outcome === 'passed_on_rerun'));
+  }
 });
