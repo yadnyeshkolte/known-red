@@ -1,16 +1,18 @@
 // The rules. No network, no Node APIs: the dashboard runs this same file in the browser.
 
 const MAIN = new Set(['main', 'master']);
+const RANDOM_ID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|(?<![\w.])(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{12,}\b/gi; // a UUID, or a container id or commit: letters and digits, so taking out only the digits would leave a random rest
 const COMMON_PREFIX = /^(fix|fixes|bugfix|hotfix|feat|feature|chore|docs|test|tests|refactor|perf|renovate|dependabot|release|ci|build|style|revert|backport)$/i;
 
 /**
- * Error text without the parts that change on every run: numbers, addresses, temp and home paths.
+ * Error text without the parts that change on every run: random ids, numbers, addresses, temp and home paths.
  * A bare source location ("querier_test.go:4885:") is not an error, so it normalises to nothing.
  * Logs are cut at a fixed length, so only the first words count: a longer port number must not move the cut.
  */
 export function normalise(error) {
   return String(error ?? '')
     .replace(/[\w./\\-]+\.(?:go|[cm]?[jt]sx?|py|rs|java|rb):\d+(?::\d+)?:?/g, ' ')
+    .replace(RANDOM_ID, ' ')
     .replace(/0x[0-9a-f]+|\d+|[a-z]:\\\S+|\/(?:tmp|private|var|users|home)\/\S+/gi, ' ')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}_]+/gu, ' ')

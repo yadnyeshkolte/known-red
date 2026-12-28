@@ -97,3 +97,11 @@ test('a run that is green after a rerun says how to check the first attempt', ()
   assert.match(run(2), /attempt 2 .*\/attempts\/1/);
   assert.equal(run(1).trim(), 'Nothing failed in this run.');
 });
+
+test('a random id in an error does not hide that it is the same failure', () => {
+  const e = (id, uuid) => `failed to start container "${id}" in pod ${uuid}: context deadline exceeded`;
+  const one = e('6fd34f9bbcd83d6c5156482018d1200666ae4d4144e8ffbbe00c6eedf63d7a78', '3f2b8c1d-9a4e-4b7f-8c21-0d5e6f7a8b9c'); const two = e('502abab24140154a5367e82f65e230c229f3b30f7b50b6f661154c74aca91be2', 'a17c0e5b-1d3f-4e6a-b902-7c8d9e0f1a2b');
+  assert.equal(normalise(one), 'failed to start container in pod context deadline exceeded'); assert.equal(normalise(one), normalise(two));
+  assert.equal(normalise('le 1.0000000000000216e-05'), 'le e'); // a long decimal number is not an id: records saved before this rule keep their key
+  assert.equal(normalise('want deadbeefcafe'), 'want deadbeefcafe'); // letters only: could be a word
+});

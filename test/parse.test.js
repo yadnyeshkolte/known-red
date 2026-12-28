@@ -44,6 +44,29 @@ test('vitest: a slash in a test name does not make it a parent', () => {
   assert.equal(parseLog(log(' FAIL  a.spec.ts > get', 'Error: one', '', ' FAIL  a.spec.ts > get/all', 'Error: two')).length, 2);
 });
 
+// The shape of real logs of containerd's critest and Kubernetes' node tests
+const GINKGO = ['------------------------------', '• [FAILED] [0.843 seconds]', '[k8s.io] Streaming should support exec [It] with a terminal [Conformance]', 'sigs.k8s.io/cri-tools/pkg/validate/streaming.go:88', '',
+  '  Timeline >>', '  STEP: Create container. @ 11/16/26 01:39:18.675', '  [FAILED] in [It] - sigs.k8s.io/cri-tools/pkg/validate/streaming.go:222 @ 11/16/26 01:39:18.791', '  << Timeline', '',
+  '  [FAILED] The stdout of exec should contain hello', '  Expected', '      <string>: ', '  to contain substring', '      <string>: hello', '  In [It] at: sigs.k8s.io/cri-tools/pkg/validate/streaming.go:222 @ 11/16/26 01:39:18.791',
+  '------------------------------', '• [0.004 seconds]', '[k8s.io] Image Manager should time out', '------------------------------',
+  'Summarizing 1 Failure:', '  [FAIL] [k8s.io] Streaming should support exec [It] with a terminal [Conformance]', 'FAIL! -- 116 Passed | 1 Failed | 0 Pending | 25 Skipped', '--- FAIL: TestCRISuite (46.12s)', '    cri_test.go:213: Failed to run tests in parallel: exit status 1'];
+
+test('ginkgo: the failed spec with its message, not the Go test that started them all', () => {
+  assert.deepEqual(parseLog(log(...GINKGO)), [{ test: '[k8s.io] Streaming should support exec [It] with a terminal [Conformance]', error: 'The stdout of exec should contain hello Expected <string>: to contain substring <string>: hello' }]);
+  assert.deepEqual(parseLog(log(...GINKGO.map((l) => l.replace(/^•/, '+')))).length, 1); // Windows prints a plus
+});
+
+test('ginkgo: a spec whose block was not printed is still named, so the job is not half read', () => {
+  const r = parseLog(log(...GINKGO.slice(0, 20), 'Summarizing 2 Failures:', '  [FAIL] [k8s.io] Streaming should support exec [It] with a terminal [Conformance]', '  sigs.k8s.io/streaming.go:222', '  [FAIL] [k8s.io] CRI list [It] should list many', '  sigs.k8s.io/list.go:242', '', 'Ran 53 of 66 Specs in 2438.926 seconds'));
+  assert.deepEqual(r.map((x) => [x.test, Boolean(x.error)]), [['[k8s.io] Streaming should support exec [It] with a terminal [Conformance]', true], ['[k8s.io] CRI list [It] should list many', false]]);
+  assert.deepEqual(parseLog(log('  [FAIL] a line that a test printed itself')), []);
+});
+
+test('ginkgo log part: the block of the spec, up to the next one', () => {
+  const part = logParts(log(...GINKGO), [GINKGO[2]]).get(GINKGO[2]);
+  assert.match(part, /STEP: Create container/); assert.match(part, /should contain hello/); assert.doesNotMatch(part, /Image Manager/);
+});
+
 test('jest: the file and each test under it', () => {
   const r = parseLog(log('PASS src/ok.test.js', 'FAIL src/sum.test.js (5.2 s)', '  ● Console', '    console.log noise', '  ● sum › adds', '', '    expect(received).toBe(expected)', '', '    Expected: 3', '  ● subtracts', '', '    TypeError: minus is not a function', '', 'Tests:       2 failed, 1 passed'));
   assert.deepEqual(r, [

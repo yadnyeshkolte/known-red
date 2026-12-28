@@ -1,4 +1,4 @@
-// Finds failed tests and their error in a CI log. Knows Go, Vitest, Jest, Node's own test runner, pytest and unittest. Runs in the browser too.
+// Finds failed tests and their error in a CI log. Knows Go, Ginkgo, Vitest, Jest, Node's own test runner, pytest and unittest. Runs in the browser too.
 import { normalise } from './match.js';
 
 const GO_FAIL = /^\s*--- FAIL: (\S+)/;
@@ -14,6 +14,8 @@ const TAP_FAIL = /^( *)not ok \d+ - (.+?)\s*$/;
 const TAP_NAME = /^( *)# Subtest: (.+?)\s*$/;
 const SPEC_FILE = /^\s*test at (.+?):\d+:\d+\s*$/;
 const UNIT_FAIL = /^(?:FAIL|ERROR): (\S+) \((\S+)\)(.*)$/;
+const SPEC_FAIL = /^\S \[(?:FAILED|PANICKED|TIMEDOUT)\] \[[\d.]+ seconds\]$/;
+const SPEC_END = /^-{30}$/;
 const BLOCK = /^_{3,} .* _{3,}$|^={20,}|^\s*FAIL\s|^\s*● |^\s*test at .+:\d+:\d+\s*$|^\s*(?:not )?ok \d+ - |^Ran \d+ tests? in /; // where another test's block starts
 const TELLS = /Error:|error|expected|want|got|panic|Timeout|timed out|_test\.go:\d+: \S/;
 const NOISE = /^(?:Error Trace:|Test:|=== |--- |⎯)/;
@@ -110,6 +112,30 @@ function jestErrors(lines, at = new Map()) {
     found.set(`${file} > ${name}`, firstError(lines.slice(i + 1, end))); at.set(`${file} > ${name}`, i);
   });
   return found;
+}
+
+/**
+ * Ginkgo: a line with the time, the full name of the spec, then what it did, and "[FAILED] message" near the end.
+ * The summary names every failed spec, so one whose block is missing is still counted, without an error.
+ */
+function ginkgoErrors(lines, at = new Map()) {
+  const found = new Map(); let summary = false;
+  lines.forEach((line, i) => {
+    if (/^Summarizing \d+ Failures?:$/.test(line)) summary = true; else if (/^Ran \d+ of \d+ Specs? in /.test(line)) summary = false;
+    const listed = summary && line.match(/^  \[(?:FAIL|PANICKED!|TIMEDOUT)\] (.+?)\s*$/)?.[1];
+    if (listed && !found.has(listed)) found.set(listed, '');
+    if (!SPEC_FAIL.test(line) || !lines[i + 1]?.trim()) return;
+    const block = lines.slice(i, specEnd(lines, i)); const name = lines[i + 1].trim();
+    const from = block.findLastIndex((l) => /^  \[(?:FAILED|PANICKED|TIMEDOUT)\] (?!in \[)/.test(l));
+    const stop = block.findIndex((l, n) => n > from && /^  In \[/.test(l));
+    if (!found.get(name)) { found.set(name, from < 0 ? '' : tidy(block.slice(from, stop < 0 ? from + 5 : Math.min(stop, from + 5)).join(' ').replace(/^\s*\[\w+\] /, ''))); at.set(name, i); }
+  });
+  return found;
+}
+function specEnd(lines, start) {
+  let end = start + 1;
+  while (end < lines.length && !SPEC_END.test(lines[end])) end++;
+  return end;
 }
 
 /**
@@ -215,10 +241,10 @@ function unittestErrors(lines, at = new Map()) {
 /** @returns {{test:string,error:string}[]} parent Go tests are dropped when a subtest failed. */
 export function parseLog(log) {
   const lines = clean(log);
-  const go = goErrors(lines);
+  const go = goErrors(lines); const specs = ginkgoErrors(lines);
   const names = [...go.keys()];
   for (const n of names) if (SKIP.has(n) || names.some((k) => k.startsWith(`${n}/`))) go.delete(n);
-  return [...go, ...vitestErrors(lines), ...jestErrors(lines), ...nodeErrors(lines), ...pytestErrors(lines), ...unittestErrors(lines)].map(([test, error]) => ({ test, error }));
+  return [...go, ...specs, ...vitestErrors(lines), ...jestErrors(lines), ...nodeErrors(lines), ...pytestErrors(lines), ...unittestErrors(lines)].map(([test, error]) => ({ test, error }));
 }
 
 const PART = 24_000; // characters. Long enough for every real case we looked at, short enough for an agent to read
@@ -255,6 +281,7 @@ function pytestStart(lines, test) {
 
 /** Other test runners print one block for each failed test. It ends where the next one starts. */
 function blockEnd(lines, start) {
+  if (SPEC_FAIL.test(lines[start])) return specEnd(lines, start);
   let end = start + 1;
   while (JS_FAIL.test(lines[start]) && JS_FAIL.test(lines[end] ?? '')) end++; // tests that share one error
   while (end < lines.length && end < start + 80 && !BLOCK.test(lines[end])) end++;
@@ -264,7 +291,7 @@ function blockEnd(lines, start) {
 /** The part of the log that belongs to each failed test, so the next agent does not have to search a log of many megabytes. @returns {Map<string,string>} */
 export function logParts(log, tests) {
   const lines = clean(log); const go = goParts(lines, new Set(tests)); const at = new Map();
-  for (const read of [vitestErrors, jestErrors, nodeErrors, unittestErrors]) read(lines, at);
+  for (const read of [ginkgoErrors, vitestErrors, jestErrors, nodeErrors, unittestErrors]) read(lines, at);
   const block = (t) => { const i = at.get(t) ?? pytestStart(lines, t); return i < 0 ? [] : lines.slice(i, blockEnd(lines, i)); };
   return new Map(tests.map((t) => [t, fit(go.get(t) ?? block(t))]));
 }
