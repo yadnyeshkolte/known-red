@@ -11,11 +11,11 @@ export const h = (tag, props = {}, ...kids) => {
   el.append(...kids.flat(9).filter((x) => x !== null && x !== undefined && x !== false));
   return el;
 };
-/** The five answers differ by shape too. None of them is the red square or green ring, which mean "failed" and "passed" on the map. */
+/** The answers have the shapes of the lamps on the board, so nobody needs a colour to tell them apart. */
 const SHAPES = {
-  seen_before: [['path', { d: 'M15.9 6.4A7 7 0 1 0 17 10.6', fill: 'none', 'stroke-width': 2.8 }], ['path', { d: 'M18.6 1.6v7.2h-7.2z', stroke: 'none' }]],
+  seen_before: [['circle', { cx: 10, cy: 10, r: 6.6, fill: 'none', 'stroke-width': 5 }]],
   main_broken: [['path', { d: 'M10 2.4 18.6 17.4H1.4z', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }]],
-  seen_unproven: [['path', { d: 'M10 1.8 18.2 10 10 18.2 1.8 10z', fill: 'none', 'stroke-width': 2.2, 'stroke-linejoin': 'round' }], ['path', { d: 'M10 1.8V18.2L1.8 10z', stroke: 'none' }]],
+  seen_unproven: [['circle', { cx: 10, cy: 10, r: 8.6, stroke: 'none' }]],
   failed_again: [['path', { d: 'M4 4 16 16M16 4 4 16', fill: 'none', 'stroke-width': 4.2, 'stroke-linecap': 'square' }]],
   no_record: [['circle', { cx: 10, cy: 10, r: 7.6, fill: 'none', 'stroke-width': 2.4, 'stroke-dasharray': '4.4 3.56' }]],
 };

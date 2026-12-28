@@ -41,7 +41,7 @@ function build() {
     pick: (lamp) => { const x = lamp.list.findLast((m) => m.t <= room.now); if (x) stay = true; go(`#/f/${(x ?? lamp.list[0]).id}`); },
     day: (now, done) => { const n = room?.count(); by.textContent = day.format(now); if (n) for (const k of Object.keys(cells)) cells[k].textContent = num.format(n[k]); changed(now, done); },
     words: (lamp, v, now) => `${SHORT[v]}. Failed on ${plural(branches(lamp.list.filter((m) => m.t <= now).map((m) => m.f)), 'branch', 'branches')} so far.`,
-    target: () => { const el = desk.querySelector('.takes'); if (!el) return null; if (phone.matches) return desk.dataset.pane === 'shift' || desk.dataset.pane === 'failure' ? 'up' : null; const r = el.getBoundingClientRect(); return Math.max(r.top, desk.getBoundingClientRect().top) + 34 - room.box.getBoundingClientRect().top; },
+    target: () => { const el = desk.querySelector('.takes'); if (!el || phone.matches) return null; const r = el.getBoundingClientRect(); return Math.max(r.top, desk.getBoundingClientRect().top) + 34 - room.box.getBoundingClientRect().top; },
   } });
   stage.querySelector('.live')?.remove();
   stage.append(h('div', { class: 'live' }, readout, room.box));
@@ -51,18 +51,20 @@ const go = (to) => { if (location.hash === to) route(); else location.hash = to;
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** The answer as one field of colour. The route on the board ends here. */
-function field(d, before, more, arrive) {
-  return h('section', { class: `field takes${arrive ? ' arrive' : ''}`, 'data-verdict': d.verdict }, h('p', { class: 'asked' }, before), h('h3', { class: SHORT[d.verdict].length > 12 && 'long' }, shape(d.verdict), h('span', {}, SHORT[d.verdict])), h('p', { class: 'do' }, d.advice), h('p', {}, d.reason), more);
+function field(d, before, more) {
+  return h('section', { class: 'field takes', 'data-verdict': d.verdict }, h('p', { class: 'asked' }, before), h('h3', { class: SHORT[d.verdict].length > 12 && 'long' }, shape(d.verdict), h('span', {}, SHORT[d.verdict])), h('p', { class: 'do' }, d.advice), h('p', {}, d.reason), more);
 }
 
 /* ---- five red checks: the visitor answers the question first ---- */
 const shift = { cases: [], i: 0, calls: [] };
 function draw() {
   const cases = data.shift.map((c) => ({ ...c, x: byId.get(`${c.key}-${c.sha.slice(0, 8)}`) })).filter((c) => c.x); const wide = (c) => lamps.get(c.key).branches;
-  // The first one is always the failure that hit the most branches. The other four are drawn at random from all cases.
+  // The first one is always the failure that hit the most branches. The rest are random, but every answer comes up: three of these four get one that has not come up yet.
   const first = shift.cases[0] ?? [...cases].sort((a, b) => wide(b) - wide(a) || a.x.t - b.x.t)[0]; const again = shift.calls.length > 0; const old = new Set(again ? shift.cases.map((c) => c.key) : [first?.key]);
   const order = cases.map((c) => [Math.random(), c]).sort((a, b) => a[0] - b[0]).map(([, c]) => c); const pool = [...new Map(order.filter((c) => !old.has(c.key)).toReversed().map((c) => [c.key, c])).values()].reverse(); // no failure twice
-  Object.assign(shift, { cases: again ? pool.slice(0, 5) : [first, ...pool].filter(Boolean).slice(0, 5), i: 0, calls: [], of: cases.length });
+  const picks = again ? [] : [first].filter(Boolean); for (const v of ['no_record', 'seen_unproven', 'main_broken', 'seen_before']) if (!picks.some((c) => said(c).verdict === v)) { const c = pool.find((p) => !picks.includes(p) && said(p).verdict === v); if (c) picks.push(c); }
+  const rest = [...picks.slice(again ? 0 : 1), ...pool.filter((c) => !picks.includes(c))].slice(0, again ? 5 : 4).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  Object.assign(shift, { cases: again ? rest : [first, ...rest].filter(Boolean), i: 0, calls: [], of: cases.length });
 }
 const said = (c) => { const { f } = c.x; return decide({ ...f, attempt: 1 }, asOf(byKey.get(c.key), f.at)); };
 function tally() {
@@ -77,15 +79,15 @@ function shiftPane() {
   if (!call) {
     const answer = (truth) => () => { shift.calls[shift.i] = truth; route(); desk.querySelector('.outcome')?.focus({ preventScroll: true }); };
     return [h('section', { class: 'field takes call', 'data-verdict': 'call' }, what, h('pre', {}, f.error),
-      h('div', { class: 'choice' }, h('button', { type: 'button', onclick: answer('real') }, h('b', {}, 'I broke it'), ' Fix the code'), h('button', { type: 'button', onclick: answer('flaky') }, h('b', {}, 'Not me'), ' Rerun it'))),
-    h('div', { class: 'under' }, tally(), h('p', { class: 'quiet' }, `A real failure, and we know how it ended. ${shift.i === 0 && wideOf(c) ? `Of ${shift.of} cases that we checked by hand, this one hit the most branches. The other four are drawn at random.` : `Drawn at random from ${shift.of} cases that we checked by hand.`}`))];
+      h('div', { class: 'choice' }, h('button', { type: 'button', onclick: answer('real') }, h('i', { class: 'red' }), h('b', {}, 'I broke it'), ' Fix the code'), h('button', { type: 'button', onclick: answer('flaky') }, h('i', { class: 'green' }), h('b', {}, 'Not me'), ' Rerun it'))),
+    h('div', { class: 'under' }, tally(), h('p', { class: 'quiet' }, `A real failure from a public project, and we know how it ended. It is one of ${shift.of} that we checked by hand.`))];
   }
   const right = call === c.truth; const flaky = c.truth === 'flaky'; const d = said(c);
   return [h('section', { class: 'outcome', tabindex: '-1', 'data-right': String(right) }, h('p', { class: 'asked' }, `Red check ${shift.i + 1} of ${n}: ${lastPart(f.test)}`),
     h('h2', {}, right ? (flaky ? 'Right. It was not the code.' : 'Right. It was real.') : flaky ? 'It was not the code.' : 'This one was real.'),
     h('p', {}, flaky ? 'The same commit passed on a rerun, with nothing changed. ' : 'It was fixed by changing the code or the test. ', runOf(f, 'See the run on GitHub'))),
-  field(d, 'Known Red, asked at that moment, says', null, true),
-  h('div', { class: 'under' }, h('p', { class: 'actions' }, h('button', { type: 'button', onclick: () => { shift.i++; route(); desk.scrollTop = 0; (desk.querySelector('.choice button') ?? desk.querySelector('h2'))?.focus({ preventScroll: true }); } }, shift.i + 1 < n ? 'Next red check' : 'See how you did'), h('a', { class: 'button plain', href: `#/f/${c.x.id}` }, 'Everything about it')), tally())];
+  field(d, 'Known Red, asked at that moment, says'),
+  h('div', { class: 'under' }, h('p', { class: 'actions' }, h('button', { type: 'button', onclick: () => { shift.i++; route(); desk.scrollTop = 0; (desk.querySelector('.choice button') ?? desk.querySelector('h2'))?.focus({ preventScroll: true }); } }, shift.i + 1 < n ? 'Next red check' : 'See how you did'), h('a', { class: 'button plain', href: `#/f/${c.x.id}` }, 'Everything about it')), tally(), shift.i === 0 && wideOf(c) && h('p', { class: 'quiet' }, `Of the ${shift.of} cases, we open with the one that hit the most branches. The others are random, chosen so that every answer comes up.`))];
 }
 const wideOf = (c) => lamps.get(c.key).branches === Math.max(...data.shift.map((x) => lamps.get(x.key)?.branches ?? 0));
 function score() {
@@ -93,7 +95,7 @@ function score() {
   const flaky = all.filter((x) => x.c.truth === 'flaky'); const real = all.filter((x) => x.c.truth === 'real'); const proof = flaky.filter((x) => x.d.verdict === 'seen_before').length; const wrong = real.filter((x) => x.d.verdict === 'seen_before').length;
   return [h('section', { class: 'outcome' }, h('p', { class: 'asked' }, 'Five red checks'), h('h2', { tabindex: '-1' }, `You called ${right} of ${all.length}`), h('p', {}, 'An error text alone does not say whether it is your fault. That is why a memory of what happened elsewhere helps.')),
     h('ul', { class: 'calls' }, all.map(({ c, call, d }) => h('li', {}, h('a', { href: `#/f/${c.x.id}` }, lastPart(c.x.f.test)), h('dl', {}, h('div', {}, h('dt', {}, 'It was'), h('dd', {}, c.truth)), h('div', {}, h('dt', {}, 'You said'), h('dd', { 'data-right': String(call === c.truth) }, call, call === c.truth ? ', right' : ', wrong')), h('div', {}, h('dt', {}, 'Known Red'), h('dd', {}, sign(d.verdict))))))),
-    h('div', { class: 'under' }, h('p', {}, flaky.length > 0 && `Known Red had proof for ${proof} of the ${flaky.length} flaky ${flaky.length === 1 ? 'one' : 'ones'}. `, real.length > 0 && `It excused ${wrong || 'none'} of the ${real.length} real ${real.length === 1 ? 'one' : 'ones'}. `, 'Without proof it says so, and the call stays yours.'),
+    h('div', { class: 'under' }, h('p', {}, flaky.length > 0 && `Known Red had proof for ${proof} of the ${flaky.length} flaky ${flaky.length === 1 ? 'one' : 'ones'}. `, real.length > 0 && `It excused ${wrong || 'none'} of the ${real.length} real ${real.length === 1 ? 'one' : 'ones'}. `, 'Without proof it says so, and the call stays yours. The five were chosen to show every answer, so this is not a hit rate.'),
       h('p', { class: 'actions' }, h('button', { type: 'button', onclick: () => { draw(); route(); desk.scrollTop = 0; } }, 'Take five more'), h('a', { class: 'button plain', href: '#/proof' }, 'Does it work?')))];
 }
 
@@ -103,15 +105,15 @@ const agentText = (f, d, jobs) => report({ results: [{ failure: f, ...d, jobs, c
 
 function failurePane(x) {
   if (!x) return [h('div', { class: 'under' }, h('h2', {}, 'This failure is not in the memory'), h('p', {}, h('a', { href: '#/failures' }, 'See all failures')))];
-  const lamp = lamps.get(x.key); const { f } = x; const holder = h('div'); const text = h('pre'); const all = byKey.get(x.key); let last = ''; let first = true;
+  const lamp = lamps.get(x.key); const { f } = x; const holder = h('div'); const text = h('pre'); const all = byKey.get(x.key); let last = '';
   const fill = (now, done) => {
     const d = askAt(x.key, now); const mark = `${d.verdict} ${d.reason} ${day.format(now)}`;
-    if (mark !== last) { last = mark; const past = lamp.list.filter((m) => m.t <= now); holder.replaceChildren(field(d, `If it failed on your branch on ${day.format(now)}, the answer is`, h('p', { class: 'life' }, past.length ? `Failed ${past.length === 1 ? 'once' : `${past.length} times`} on ${plural(branches(past.map((m) => m.f)), 'branch', 'branches')} by then.` : 'It had not failed yet.'), first)); first = false; }
+    if (mark !== last) { last = mark; const past = lamp.list.filter((m) => m.t <= now); holder.replaceChildren(field(d, `If it failed on your branch on ${day.format(now)}, the answer is`, h('p', { class: 'life' }, past.length ? `Failed ${past.length === 1 ? 'once' : `${past.length} times`} on ${plural(branches(past.map((m) => m.f)), 'branch', 'branches')} by then.` : 'It had not failed yet.'))); }
     if (done !== false) text.textContent = agentText(f, d);
   };
   changed = (now, done) => fill(now, Boolean(done)); fill(room.now);
   const cause = causeOf(f); const proofs = all.filter((r) => r.outcome === 'passed_on_rerun').length; const logs = all.filter((r) => r.log).length; const newest = all.reduce((a, b) => (a.at > b.at ? a : b));
-  return [h('header', { class: 'what' }, h('a', { class: 'back', href: listLink() }, 'All failures'), h('h2', { tabindex: '-1' }, pathOf(f.test) && h('span', { class: 'path' }, pathOf(f.test)), lastPart(f.test)), h('p', {}, f.repo)), holder,
+  return [h('header', { class: 'what' }, h('a', { class: 'back', href: listLink() }, 'All failures'), h('h2', { tabindex: '-1' }, pathOf(f.test) && h('span', { class: 'path' }, pathOf(f.test)), h('span', { class: lastPart(f.test).length > 46 && 'much' }, lastPart(f.test))), h('p', {}, f.repo)), holder,
     history_(lamp, x),
     h('section', { class: 'block' }, h('h3', {}, 'What an agent reads'), h('p', { class: 'quiet' }, 'Claude Code or Codex asks through one tool call and gets this text back, before it changes any code.'), text),
     cause && h('section', { class: 'block' }, h('h3', {}, 'Known cause'), h('p', {}, cause.text), safeLink(cause.pr) && h('p', {}, h('a', { href: cause.pr, target: '_blank', rel: 'noreferrer' }, 'Read the fix on GitHub'), cause.merged && `, merged ${day.format(new Date(cause.merged))}.`)),
@@ -231,17 +233,20 @@ function route() {
   const name = { try: 'try', proof: 'proof', failures: 'failures', f: 'failure' }[page] ?? (data.shift.length ? 'shift' : 'failures');
   if (page === 'failures') { const p = new URLSearchParams(query); for (const k of ['q', 'repo', 'answer']) state[k] = p.get(k) ?? ''; }
   for (const a of document.querySelectorAll('[data-page]')) { if (a.dataset.page === name || (a.dataset.page === 'failures' && name === 'failure')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  const here = document.querySelector('[data-page][aria-current]'); if (here) here.parentElement.scrollLeft = here.offsetLeft - 60; // on a phone the menu is wider than the screen
   document.title = TITLES[name]; tip.hidden = true; const inside = desk.contains(document.activeElement); const opening = !shown; const moved = shown !== name || name === 'failure';
   changed = () => {}; room.dim(null); room.point(null); const keep = stay; stay = false; const x = id && byId.get(id);
   document.body.dataset.pane = desk.dataset.pane = name;
+  room.halt(); let wait = 0; stage.inert = name === 'proof' && !phone.matches;
   if (name === 'shift') {
     desk.replaceChildren(...shiftPane()); const c = shift.cases[shift.i];
-    if (!c) room.ask(null); else { const how = shift.calls[shift.i] ? 'answer' : 'call'; if (opening && !still()) room.run(start, c.x.t, 2600, (p) => 1 - (1 - p) ** 2, () => room.ask(c.key, { how })); else room.ask(c.key, { how, t: c.x.t }); }
+    if (!c) room.ask(null); else { const how = shift.calls[shift.i] ? 'answer' : 'call'; const d = how === 'answer' && said(c); const answer = d && { verdict: d.verdict, earlier: d.earlier.map((r) => ({ branch: r.branch, t: Date.parse(r.at) })) }; if (opening && !still()) room.run(start, c.x.t, 2600, (p) => 1 - (1 - p) ** 2, () => room.ask(c.key, { how, answer })); else wait = room.ask(c.key, { how, t: c.x.t, answer }); if (how === 'call') wait = 0; }
   } else if (name === 'failure') {
-    if (x && !keep) room.go(x.t); desk.replaceChildren(...failurePane(x).filter(Boolean)); room.ask(x?.key ?? null);
+    if (x && !keep) room.go(x.t + 1000); desk.replaceChildren(...failurePane(x).filter(Boolean)); wait = room.ask(x?.key ?? null);
   } else {
-    room.ask(null, { t: stop }); desk.replaceChildren(...{ failures: listPane, try: tryPane, proof: () => [proof(data)] }[name]());
+    room.ask(null, { t: stop }); desk.replaceChildren(...{ failures: listPane, try: tryPane, proof: () => [h('a', { class: 'back shut', href: '#/' }, 'Back to the board'), proof(data)] }[name]());
   }
+  const takes = desk.querySelector('.takes'); if (wait && takes && !phone.matches) { takes.classList.add('arrive'); takes.style.animationDelay = `${wait}ms`; } // the answer opens when the line on the board has reached it
   if (moved) { desk.scrollTop = 0; if (phone.matches && !opening) scrollTo(0, name === 'shift' ? 0 : desk.getBoundingClientRect().top + scrollY - 8); }
   if (inside && moved && !desk.contains(document.activeElement)) (desk.querySelector('h2') ?? desk).focus({ preventScroll: true });
   shown = name; room.redraw();
@@ -265,5 +270,6 @@ for (const type of ['pointerover', 'focusin']) document.addEventListener(type, s
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') tip.hidden = true; });
 desk.addEventListener('scroll', () => { tip.hidden = true; room?.redraw(); });
 addEventListener('hashchange', () => room && route());
+stage.parentElement.addEventListener('click', (e) => { if (e.target === e.currentTarget && stage.inert) location.hash = '#/'; }); // the covered board
 document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefault(); desk.focus(); }); // keeps the page's own address
 load().then(route, (e) => { console.error(e); desk.replaceChildren(h('p', { class: 'loading' }, 'The failure history could not be read. Check your connection and load the page again. If you run this yourself, the terminal shows the reason.')); });

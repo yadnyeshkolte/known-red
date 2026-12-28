@@ -59,8 +59,8 @@ body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; he
 
 .board { grid-area: 3 / 1 / auto / -1; position: relative; min-height: 0; overflow: hidden; border-top: 1px solid #c3ccda; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
 .board canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.plates span { position: absolute; height: 18px; line-height: 18px; font-size: .8125rem; font-weight: 650; font-stretch: 90%; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-.now { position: absolute; left: -1.5px; bottom: 20px; width: 3px; background: var(--ink); cursor: ew-resize; }
+.plates span { -webkit-text-stroke: 4px #fff; paint-order: stroke fill; position: absolute; height: 18px; line-height: 18px; font-size: .8125rem; font-weight: 650; font-stretch: 90%; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.now { position: absolute; left: -1.5px; width: 3px; background: var(--ink); cursor: ew-resize; }
 .now:focus { outline: none; }
 .date { position: absolute; top: -20px; display: flex; align-items: center; gap: .4rem; height: 22px; background: var(--ink); color: #fff; font-size: .875rem; font-weight: 650; padding: 0 .45rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .date::before, .date::after { content: ''; border: solid transparent; border-width: 4px 5px 4px 0; border-right-color: #fff; }
@@ -74,7 +74,7 @@ body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; he
 .desk[data-pane=shift] { display: flex; flex-direction: column; }
 .desk[data-pane=shift] .field { flex: 1 0 auto; align-content: start; }
 .desk .call { grid-template-rows: auto auto auto auto minmax(0, 1fr); }
-.call .choice { align-self: end; }
+.call .choice { align-self: stretch; max-height: 14rem; }
 .desk { min-width: 0; min-height: 0; overflow: hidden auto; background: var(--ground); border-left: 1px solid #c3ccda; }
 .desk:focus { outline: none; }
 .desk h2, .desk h3 { text-wrap: balance; }
@@ -97,12 +97,15 @@ body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; he
 .call h2 { font-stretch: 108%; font-size: clamp(1.9rem, 3.3vw, 3.2rem); line-height: 1.02; letter-spacing: -.03em; }
 .call h2 .path { margin-bottom: .5rem; }
 .call h2 .much { font-size: .62em; line-height: 1.12; letter-spacing: -.015em; display: block; }
-.arrive { animation: arrive .42s .48s cubic-bezier(.2, .7, .2, 1) both; } /* when the line on the board has reached it */
+.arrive { animation: arrive .42s cubic-bezier(.2, .7, .2, 1) both; }
 @keyframes arrive { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @media (prefers-reduced-motion: reduce) { .arrive { animation: none; } }
 .choice { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; margin-top: .3rem; }
-.choice button { justify-self: stretch; display: grid; align-content: center; gap: .1rem; min-height: 6rem; text-align: left; font-weight: 500; background: #fff; border-color: #fff; color: var(--ink); }
+.choice button { justify-self: stretch; display: grid; grid-template-rows: 1fr auto auto; padding: 1.1rem; gap: .1rem; min-height: 6rem; text-align: left; font-weight: 500; background: #fff; border-color: #fff; color: var(--ink); }
 .choice b { font-stretch: 116%; font-weight: 780; font-size: clamp(1.2rem, 1.75vw, 1.7rem); line-height: 1.1; letter-spacing: -.015em; }
+.choice i { width: clamp(2.6rem, 4.4vw, 4.4rem); height: auto; aspect-ratio: 1; margin-bottom: auto; }
+.choice .red { border-radius: 5px; }
+.choice .green { border-width: clamp(.7rem, 1.2vw, 1.2rem); }
 .choice button:hover { background: var(--ink); border-color: var(--ink); color: #fff; }
 .under { display: grid; gap: 1.1rem; padding: 1.3rem 1.5rem 2rem; }
 .outcome { display: grid; gap: .35rem; padding: 1.4rem 1.5rem 1.5rem; background: #fff; }
@@ -121,6 +124,7 @@ body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; he
 .calls [data-right=false] { color: var(--field-failed_again); }
 
 .what { display: grid; gap: .35rem; padding: 1.1rem 1.5rem 1.2rem; }
+.what .much { display: block; font-size: .68em; line-height: 1.25; font-weight: 680; letter-spacing: 0; }
 .what p, .what .path { color: var(--slate); }
 .back { justify-self: start; padding: .2rem 0; }
 .block { padding: 1.5rem 1.5rem 0; display: grid; gap: .6rem; }
@@ -176,8 +180,9 @@ button.link { min-height: 2.75rem; padding: 0; border: 0; background: none; colo
 pre { margin: 0; font: inherit; font-stretch: 90%; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--line); padding: .8rem 1rem; }
 #tip { position: fixed; z-index: 9; max-width: 19rem; background: var(--ink); color: #fff; padding: .55rem .75rem; font-size: .875rem; line-height: 1.4; pointer-events: none; white-space: pre-line; }
 
+[data-verdict=seen_before] > dt .shape { color: var(--passed); }
+.shut { display: inline-block; margin: 1.2rem 0 -1.4rem clamp(1.5rem, 4vw, 3.5rem); }
 /* does it work: a wide sheet over the board */
-@media (min-width: 1001px) { [data-pane=proof] .stage { filter: brightness(.62) saturate(.8); } }
 [data-pane=proof].desk { position: absolute; inset: 0 0 0 auto; width: min(60rem, 100% - 9rem); z-index: 3; border-left: 3px solid var(--ink); }
 .sheet { padding: 2.4rem clamp(1.5rem, 4vw, 3.5rem) 4rem; }
 .sheet > h2 { font-stretch: 122%; font-weight: 800; font-size: clamp(1.8rem, 3.4vw, 2.9rem); line-height: 1.03; letter-spacing: -.03em; }
@@ -223,18 +228,18 @@ table { border-collapse: collapse; width: 100%; font-size: .9375rem; background:
   .say { padding-block: .3rem .4rem; }
   .readout dd { font-size: 1.2rem; }
   .field { padding-block: 1.1rem 1.2rem; gap: .55rem; }
-  .call pre { max-height: 6.4rem; }
+  .call pre { max-height: 8.6rem; padding: .7rem 1rem; }
   .choice button { min-height: 4rem; }
 }
-@media (min-width: 1001px) and (max-width: 1240px) { .readout { grid-area: 3 / 1 / auto / -1; grid-template-columns: repeat(6, auto); justify-self: start; padding: 0 1.25rem .7rem; gap: .3rem 1.1rem; } .stage { grid-template-rows: auto auto auto minmax(0, 1fr); } .board { grid-row: 4; } }
+@media (min-width: 1001px) and (max-width: 1240px) { .top { column-gap: .8rem; } .top nav { gap: 0; } .top nav a { padding-inline: .6rem; } .source { font-size: .8125rem; } .readout { grid-area: 3 / 1 / auto / -1; grid-template-columns: repeat(6, auto); justify-self: start; padding: 0 1.25rem .7rem; gap: .3rem 1.1rem; } .stage { grid-template-rows: auto auto auto minmax(0, 1fr); } .board { grid-row: 4; } }
 @media (max-width: 1000px) { /* a phone or a small tablet: the question first, then the board, then the rest */
   body { display: block; height: auto; overflow: visible; }
   .top { padding: .6rem 1rem .5rem; gap: .2rem 1rem; }
   .top nav { order: 3; width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -.5rem; }
-  .top nav a { white-space: nowrap; padding-inline: .7rem; }
+  .top nav a { white-space: nowrap; padding-inline: .6rem; font-size: .875rem; }
   .source { font-size: .75rem; }
   .call pre { font-size: 1.0625rem; }
-  .choice button { min-height: 5rem; }
+  .choice button { min-height: 8.5rem; }
   .desk[data-pane=shift] { display: block; }
   .stage { display: contents; }
   .room { display: flex; flex-direction: column; }
@@ -243,7 +248,7 @@ table { border-collapse: collapse; width: 100%; font-size: .9375rem; background:
   .desk { order: 3; border: 0; overflow: visible; }
   .board { order: 5; height: max(560px, 80vh); }
   .readout { order: 4; justify-self: stretch; justify-content: space-between; gap: .6rem 1rem; padding: 1.2rem 1rem .8rem; }
-  .play { left: 1rem; bottom: 134px; width: auto; }
+  .play { left: 1rem; bottom: 6px; width: auto; }
   :is(.field, .outcome, .under, .what, .filters, .count, .page) { padding-inline: 1rem; }
   .block { padding-inline: 1rem; }
   .rows a, .further, .calls li { padding-inline: 1rem; }
@@ -253,6 +258,7 @@ table { border-collapse: collapse; width: 100%; font-size: .9375rem; background:
   body:is([data-pane=failures], [data-pane=try], [data-pane=proof]) :is(.stage h1, .say, .readout, .board) { display: none; }
   [data-pane=proof].desk { position: static; width: auto; border: 0; }
   .sheet { padding: 1.4rem 1rem 3rem; }
+  .shut { display: none; }
   .marks li { grid-template-columns: minmax(0, 1fr) auto; }
   .mark-value, .track-line { grid-column: 1 / -1; }
   .mark-title { grid-area: 1 / 1; }

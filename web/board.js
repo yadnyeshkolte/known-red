@@ -65,16 +65,18 @@ export function board({ h, lamps, start, stop, on }) {
   for (const l of lamps) for (const m of l.list) { const d = days[Math.min(days.length - 1, Math.floor((m.t - start) / DAY))]; d[0]++; if (m.greenAt < Infinity) d[1]++; }
   const peak = Math.max(1, ...days.map((d) => d[0]));
 
-  let now = stop; let asked = null; let mode = 'answer'; let match = null; let over = null; let W = 0; let H = 0; let spots = []; let bandsAt = []; let floor = 0; let tile = 0; let raf = 0; let drawn = 1; let x0 = 0;
+  let now = stop; let asked = null; let mode = 'answer'; let match = null; let over = null; let W = 0; let H = 0; let spots = []; let bandsAt = []; let floor = 0; let tile = 0; let raf = 0; let drawn = 1; let x0 = 0; let foot = 0; let JOIN = 0; let given = null;
   const stateOf = (l, t = now) => { let v = null; for (const [from, verdict] of l.steps) { if (from > t) break; v = verdict; } return v; };
   const isToday = (l) => l.list.some((m) => m.t <= now && now - m.t < DAY);
-  const RAIL = 132; const RIBBON = 38; const EDGE = 22;
+  const RAIL = 120; const RIBBON = 38; const EDGE = 22; const GUT = 11; // lines come in through the gutter on the left and leave through the one on the right
   const X = (t) => x0 + ((t - start) / (stop - start)) * (W - x0 - EDGE); const T = (x) => Math.max(start, Math.min(stop, start + ((x - x0) / (W - x0 - EDGE)) * (stop - start)));
+
+  const ribbon = () => H - foot - RAIL + 6;
 
   function place() {
     W = box.clientWidth; H = box.clientHeight; if (!W || !H) return; const ratio = Math.min(3, devicePixelRatio || 1);
     canvas.width = W * ratio; canvas.height = H * ratio; g.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const small = W < 620; x0 = small ? 10 : 200; floor = H - RAIL - (small ? 56 : 0); const pad = small ? 8 : 14; const head = 22; const gap = 14;
+    const small = W < 620; x0 = small ? 22 : 200; foot = small ? 58 : 0; JOIN = small || H < 600 ? 50 : 66; floor = H - foot - RAIL - JOIN; const pad = small ? 21 : 26; const head = 22; const gap = 14;
     const made = arrange(groups, W - pad - EDGE, floor - 4, { head, gap }); tile = made.tile; spots = []; bandsAt = []; let y = 0; const names = [];
     const share = made.spare / Math.max(1, made.bands.length);
     for (const band of made.bands) {
@@ -82,21 +84,24 @@ export function board({ h, lamps, start, stop, on }) {
       for (const p of band.parts) {
         const x = pad + c0 * tile; const room = Math.min(p.cols * tile + tile * 2, W - x - 20);
         names.push(h('span', { style: { left: `${x}px`, top: `${y + gap}px`, maxWidth: `${Math.max(room, 90)}px` } }, p.cols * tile < 130 ? p.repo.split('/')[1] : p.repo));
-        for (const s of p.spots) spots.push({ lamp: s.lamp, x: x + (s.c + s.s / 2) * tile, y: top + (s.r + s.s / 2) * tile, r: (s.s * tile) / 2, left: x + s.c * tile, top: top + s.r * tile });
+        for (const s of p.spots) spots.push({ lamp: s.lamp, band: bandsAt.length - 1, x: x + (s.c + s.s / 2) * tile, y: top + (s.r + s.s / 2) * tile, r: (s.s * tile) / 2, left: x + s.c * tile, top: top + s.r * tile });
         c0 += p.cols + 2;
       }
       y = top + band.rows * tile + share;
     }
-    plates.replaceChildren(...names); line.style.top = `${H - RAIL + 18}px`; draw();
+    plates.replaceChildren(...names); bandsAt.push(floor + 9); line.style.top = `${ribbon()}px`; line.style.bottom = `${foot + 20}px`; draw();
   }
 
   /* ---- drawing ---- */
+  const ASKING = { count: '?' };
   const disc = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); };
-  function lampAt(s, { faint, big }) {
-    const v = stateOf(s.lamp); const r = Math.max(1.6, s.r * (s.r < 9 ? .72 : .82)) * (big ? 1.06 : 1); const today = isToday(s.lamp);
+  /** @param as the lamp that was asked shows the answer it gave: { v, count }, or '?' before the visitor has chosen */
+  function lampAt(s, { faint, big, as }) {
+    const v = as ? as.v : stateOf(s.lamp); const r = Math.max(1.6, s.r * (s.r < 9 ? .72 : .82)) * (big ? 1.06 : 1); const today = as ? as === ASKING : isToday(s.lamp);
     g.globalAlpha = faint ? .16 : 1;
+    if (v === 'no_record') { disc(s.x, s.y, r * .8); g.setLineDash([r * .5, r * .34]); g.lineWidth = Math.max(2, r * .22); g.strokeStyle = colour('--slate'); g.stroke(); g.setLineDash([]); return; }
     if (!v && !today) { disc(s.x, s.y, r); g.fillStyle = '#e6ebf2'; g.fill(); g.lineWidth = 1; g.strokeStyle = '#cdd5e1'; g.stroke(); return; } // an empty socket: it has not happened yet
-    const count = s.r > 14 && new Set(s.lamp.list.filter((m) => m.t <= now).map((m) => m.f.branch)).size; let text = '#fff';
+    const count = as ? as.count : s.r > 14 && new Set(s.lamp.list.filter((m) => m.t <= now).map((m) => m.f.branch)).size; let text = '#fff';
     if (today) { const q = r * .93; g.fillStyle = colour('--failed'); g.beginPath(); g.roundRect(s.x - q, s.y - q, q * 2, q * 2, Math.min(3, q * .2)); g.fill(); }
     else if (v === 'seen_before') { disc(s.x, s.y, r * .8); g.fillStyle = '#fff'; g.fill(); g.lineWidth = Math.max(1.6, r * .36); disc(s.x, s.y, r - g.lineWidth / 2); g.strokeStyle = colour('--passed'); g.stroke(); text = colour('--field-seen_before'); }
     else if (v === 'main_broken') { g.fillStyle = colour('--field-main_broken'); const q = r * 1.12; g.beginPath(); g.moveTo(s.x, s.y - q); g.lineTo(s.x + q, s.y + q * .78); g.lineTo(s.x - q, s.y + q * .78); g.closePath(); g.fill(); }
@@ -105,56 +110,66 @@ export function board({ h, lamps, start, stop, on }) {
     if (count) { g.fillStyle = text; g.font = `700 ${Math.round(r * (count > 99 ? .72 : .86))}px Archivo, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(count, s.x, s.y + (v === 'main_broken' && !today ? r * .28 : 1)); g.textBaseline = 'alphabetic'; }
   }
   /** Draws a part of a line, from its start: that is how a route lights up. A white edge keeps it readable over the lamps. */
-  function trace(points, width, ink, part = 1, edge = 3) {
-    if (part <= 0) return; let long = 0; for (let i = 1; i < points.length; i++) long += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
-    g.lineJoin = 'round'; g.lineCap = 'butt'; if (part < 1) g.setLineDash([long * part, long]);
+  function trace(points, width, ink, share = 1, edge = 3) {
+    if (share <= 0) return; let long = 0; for (let i = 1; i < points.length; i++) long += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    g.lineJoin = 'round'; g.lineCap = 'butt'; if (share < 1) g.setLineDash([long * share, long]);
     g.beginPath(); points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-    if (edge) { g.lineWidth = width + edge * 2; g.strokeStyle = '#fff'; g.stroke(); } g.lineWidth = width; g.strokeStyle = ink; g.stroke(); g.setLineDash([]);
+    if (edge) { g.lineWidth = width + edge * 2; g.strokeStyle = '#fff'; g.stroke(); } g.lineWidth = width; g.strokeStyle = ink; g.stroke(); if (share < 1) g.setLineDash([]);
   }
   const inkOf = (v) => (v === 'no_record' || !v ? colour('--slate') : colour(`--field-${v}`));
 
-  function route(s, ribbonY) {
-    const past = s.lamp.list.filter((m) => m.t <= now); const v = mode === 'call' ? 'failed_again' : stateOf(s.lamp); const ink = colour('--ink');
-    const bus = H - RAIL + 7; const first = Math.min(1, drawn / .55); const second = Math.max(0, (drawn - .55) / .45);
-    if (mode !== 'call' && past.length) {
-      // Every branch is a line. They join on their way, so the line that reaches the lamp is as thick as the failure is common.
-      const ends = [...Map.groupBy(past, (m) => m.f.branch).values()].map((l) => X(l[0].t)).sort((a, b) => a - b); const thick = (n) => Math.min(7.5, 1.6 + n * .22);
-      for (const side of [ends.filter((x) => x <= s.x), ends.filter((x) => x > s.x).reverse()]) side.forEach((x, i) => trace(cut([[x, ribbonY], [x, bus], [i + 1 < side.length ? side[i + 1] : s.x, bus]], 7), thick(i + 1), ink, first, 0));
-      trace([[s.x, bus + 1], [s.x, s.y + s.r * .6]], thick(ends.length), ink, first);
+  /** The answer on the desk belongs to one moment. On any other day the board shows what it knew on that day. */
+  const fixed = () => (given && now === given.t ? given : null);
+  /** The first day on which each branch that counts had this failure, oldest first. */
+  const comers = () => [...Map.groupBy(fixed()?.earlier ?? asked.list.filter((m) => m.t <= now).map((m) => ({ branch: m.f.branch, t: m.t })), (m) => m.branch).values()].map((l) => Math.min(...l.map((m) => m.t))).sort((a, b) => a - b);
+  const part = (from, to) => Math.max(0, Math.min(1, (drawn - from) / (to - from)));
+  const thick = (n) => Math.min(9, 1.8 + n * .18);
+  /** Every branch is a line. They join, so the line that reaches the lamp is as thick as the failure is common. The answer leaves on the other side. */
+  function route(s, ends) {
+    const v = mode === 'call' ? 'failed_again' : given ? fixed()?.verdict : stateOf(s.lamp) ?? 'no_record'; const ink = colour('--ink'); const from = ribbon(); const bus = floor + 25; const rise = from - 8 - bus;
+    if (mode !== 'call' && ends.length) {
+      // The lines run to the gutter and up to the row of the lamp. For the lowest row they run straight to the lamp, from both sides.
+      const low = s.band === bandsAt.length - 2; const goal = low ? s.x : GUT + 8; const all = ends.map((t, i) => ({ x: X(t), left: X(t) >= goal, on: part((i / ends.length) * .42, (i / ends.length) * .42 + .14) })); const joined = all.filter((j) => j.on === 1).length;
+      const lane = bandsAt[s.band + 1]; const end = [s.x, s.y + s.r * .6]; if (low) trace([[s.x, bus + thick(joined) / 2], end], thick(joined), ink, part(.4, .68));
+      for (const j of all) { j.to = j.left ? Math.max(goal, j.x - rise) : Math.min(goal, j.x + rise); trace([[j.x, from + 4], [j.x, from - 8], [j.to, bus]], 1.8, ink, j.on, 0); }
+      for (const side of [all.filter((j) => j.left), all.filter((j) => !j.left).reverse()]) side.forEach((j, i) => { const n = side.filter((k, m) => m >= i && k.on === 1).length; const next = i ? side[i - 1].to : goal; if (n) trace([[j.to + (j.left ? 1 : -1), bus], [next, bus]], thick(n), ink, 1, 0); });
+      if (!low) trace(cut([[all[0].to + 1, bus], [GUT, bus], [GUT, lane], [s.x, lane], end], 8), thick(joined), ink, part(.4, .68));
     }
-    const y = on.target(); if (y === null) return;
-    const lane = bandsAt.findLast((b) => b < s.y) ?? 4; const right = W - EDGE / 2; const into = Math.max(8, Math.min(floor - 6, y)); const wide = mode === 'call' ? 5 : 8;
-    const way = y === 'up' ? [[s.x, s.y - s.r * .6], [s.x, 0]] : [[s.x, s.y - s.r * .6], [s.x, lane], ...(Math.abs(into - lane) < 20 ? [[W, lane]] : [[right, lane], [right, into], [W, into]])];
-    trace(cut(way), wide, inkOf(v), mode === 'call' ? Math.min(1, drawn) : second);
+    const y = on.target(); if (y === null || !v) return;
+    const lane = bandsAt[s.band]; const right = W - EDGE / 2; const into = Math.max(8, Math.min(H - 8, y)); const none = v === 'no_record';
+    const way = cut([[s.x, s.y - s.r * .6], [s.x, lane], ...(Math.abs(into - lane) < 20 ? [[W, lane]] : [[right, lane], [right, into], [W, into]])]);
+    const lit = mode === 'call' ? drawn : ends.length ? part(.7, .95) : drawn;
+    if (none && lit === 1) { trace(way, 9, '#fff', 1, 0); g.setLineDash([9, 6]); trace(way, 3.5, inkOf(v), 1, 0); g.setLineDash([]); } else trace(way, none ? 3.5 : mode === 'call' ? 5 : 9, inkOf(v), lit);
   }
 
   function draw() {
     raf = 0; if (!W) return; const ink = colour('--ink'); const slate = colour('--slate'); const px = X(now); const narrow = W < 620;
     g.clearRect(0, 0, W, H); g.globalAlpha = 1;
     // the panel: white, with the seams of its tiles
-    g.fillStyle = '#fff'; g.fillRect(0, 0, W, floor);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, ribbon());
     for (const s of spots) { g.strokeStyle = '#edf1f6'; g.lineWidth = 1; g.strokeRect(Math.round(s.left) + .5, Math.round(s.top) + .5, Math.round(s.r * 2), Math.round(s.r * 2)); }
     const picked = asked && spots.find((s) => s.lamp === asked);
-    const lit = picked && (mode === 'call' ? on.target() !== null : picked.lamp.list[0].t <= now); // a route crosses the lamps in its way, so those step back
-    const under = (s) => lit && Math.abs(s.x - picked.x) < s.r + 5 && (mode === 'call' ? s.y < picked.y : true) && (s.y > picked.y || s.y > (bandsAt.findLast((b) => b < picked.y) ?? 0));
+    const ends = picked && mode !== 'call' ? comers() : []; const out = picked && on.target() !== null; // a route crosses a few lamps in its way, so those step back
+    const under = (s) => picked && s.band === picked.band && Math.abs(s.x - picked.x) < s.r + 6 && ((out && s.y < picked.y) || (ends.length > 0 && s.y > picked.y));
     for (const s of spots) if (s !== picked) lampAt(s, { faint: (match && !match.has(s.lamp.key)) || under(s) });
-    g.globalAlpha = 1;
-
+    g.globalAlpha = 1; 
     // the days: how many failures there were, and how many of those a rerun passed
-    const base = H - 20; const tall = 34; const wide = Math.max(1.5, (X(start + DAY) - X(start)) - 2);
+    const base = H - foot - 20; const tall = 34; const wide = Math.max(1.5, (X(start + DAY) - X(start)) - 2);
     days.forEach(([n, ok], i) => { const x = X(start + i * DAY); const later = start + i * DAY > now; const up = (n / peak) * tall; g.fillStyle = later ? '#c6cfdc' : colour('--failed'); g.fillRect(x, base - up, wide, up); if (!later && ok) { const part = (ok / peak) * tall; g.fillStyle = colour('--passed'); g.fillRect(x, base - part, wide, part); } });
     g.font = '500 13px Archivo, sans-serif'; g.fillStyle = slate;
-    for (let t = start; t <= stop; t += (narrow ? 14 : 7) * DAY) { const x = X(t); g.textAlign = t === start ? 'left' : 'center'; if (x < W - 24) g.fillText(day.format(t), x, H - 4); }
+    for (let t = start; t <= stop; t += (narrow ? 14 : 7) * DAY) { const x = X(t); const last = x > W - 28; g.textAlign = t === start ? 'left' : last ? 'right' : 'center'; g.fillText(day.format(t), last ? W - 4 : x, H - foot - 4); }
 
     // the ribbon: this failure's answer on every day so far, and the days on which it failed
-    const top = H - RAIL + 18; const mid = top + RIBBON / 2; g.fillStyle = '#dbe1ea'; g.fillRect(x0, top, W - x0 - EDGE, RIBBON);
-    if (x0 > 100) { g.textAlign = 'left'; g.font = '650 13px Archivo, sans-serif'; g.fillStyle = ink; g.fillText(asked ? 'This failure, day by day' : 'Pick a lamp to see its days', 20, mid + 5); }
-    if (asked) {
-      asked.steps.forEach(([from, v], i) => { if (from > now) return; const a = X(from); const b = Math.min(px, asked.steps[i + 1] ? X(asked.steps[i + 1][0]) : Infinity); g.fillStyle = inkOf(v); g.fillRect(a, top, Math.max(1, b - a), RIBBON); });
-      if (picked) route(picked, mid);
-      for (const m of asked.list) if (m.t <= now) { const x = X(m.t); g.fillStyle = '#fff'; if (m.greenAt <= now) { disc(x, mid, 7.5); g.fill(); disc(x, mid, 4.6); g.lineWidth = 3; g.strokeStyle = colour('--passed'); g.stroke(); } else { g.fillRect(x - 6, mid - 6, 12, 12); g.fillStyle = colour('--failed'); g.fillRect(x - 4.5, mid - 4.5, 9, 9); } }
+    const top = ribbon(); const mid = top + RIBBON / 2; g.fillStyle = '#dbe1ea'; g.fillRect(x0, top, W - x0 - EDGE, RIBBON);
+    if (x0 > 100) { g.textAlign = 'left'; g.font = '650 13px Archivo, sans-serif'; g.fillStyle = ink; g.fillText(!asked ? 'Pick a lamp to see its days' : mode === 'call' ? 'Its history: your call first' : 'This failure, day by day', 20, mid + 5); }
+    if (picked) {
+      if (mode !== 'call') asked.steps.forEach(([from, v], i) => { if (from >= now) return; const a = X(from); const b = Math.min(px, asked.steps[i + 1] ? X(asked.steps[i + 1][0]) : Infinity); g.fillStyle = inkOf(v); g.fillRect(a, top, Math.max(1, b - a) * part(.0, .42), RIBBON); });
+      route(picked, ends);
+      const beads = mode === 'call' ? asked.list.filter((m) => m.t === now) : asked.list.filter((m) => m.t <= now);
+      beads.forEach((m, i) => { if (drawn < 1 && i / beads.length > part(0, .42)) return; const x = X(m.t); g.fillStyle = '#fff'; if (m.greenAt <= now) { disc(x, mid, 7.5); g.fill(); disc(x, mid, 4.6); g.lineWidth = 3; g.strokeStyle = colour('--passed'); g.stroke(); } else { g.fillRect(x - 6, mid - 6, 12, 12); g.fillStyle = colour('--failed'); g.fillRect(x - 4.5, mid - 4.5, 9, 9); } });
+      const s = picked.r < 13 ? { ...picked, r: 13 } : picked; const as = mode === 'call' || (given && drawn < .68 && ends.length) ? ASKING : { v: fixed()?.verdict ?? stateOf(asked) ?? 'no_record', count: ends.length };
+      g.globalAlpha = 1; g.fillStyle = '#fff'; disc(s.x, s.y, s.r + 5); g.fill(); g.lineWidth = 2.5; g.strokeStyle = ink; g.stroke(); lampAt(s, { big: true, as });
     }
-    if (picked) { const r = picked.r; g.globalAlpha = 1; g.fillStyle = '#fff'; disc(picked.x, picked.y, Math.max(r, 7) + 5); g.fill(); g.lineWidth = 2.5; g.strokeStyle = ink; g.stroke(); lampAt(r < 7 ? { ...picked, r: 7 } : picked, { big: true }); }
     if (over && over !== picked) { g.globalAlpha = 1; g.lineWidth = 2; g.strokeStyle = colour('--action'); disc(over.x, over.y, Math.max(over.r, 6) + 2.5); g.stroke(); }
     line.style.transform = `translateX(${px}px)`; date.style.transform = `translateX(${Math.max(-px + 2, Math.min(W - px - date.offsetWidth - 2, -date.offsetWidth / 2))}px)`;
   }
@@ -177,12 +192,17 @@ export function board({ h, lamps, start, stop, on }) {
     };
     playing = requestAnimationFrame(tick);
   }
-  /** Lights the route of the failure that was picked. */
+  /** Lights the route of the failure that was picked. Returns the time until it reaches the desk. */
   function light() {
-    cancelAnimationFrame(lighting); if (calm.matches) { drawn = 1; return redraw(); }
-    const began = performance.now(); const tick = (ms) => { drawn = Math.min(1, Math.max(0, (ms - began) / 900)); draw(); if (drawn < 1) lighting = requestAnimationFrame(tick); }; lighting = requestAnimationFrame(tick);
+    cancelAnimationFrame(lighting); if (calm.matches) { drawn = 1; redraw(); return 0; }
+    const long = mode === 'call' || !comers().length ? 650 : given ? 1700 : 1000; drawn = 0;
+    const began = performance.now(); const tick = (ms) => { drawn = Math.min(1, Math.max(0, (ms - began) / long)); draw(); if (drawn < 1) lighting = requestAnimationFrame(tick); }; lighting = requestAnimationFrame(tick); return long * .93;
   }
-  function ask(key, { how = 'answer', t } = {}) { const lamp = byKey.get(key) ?? null; const same = lamp === asked && how === mode; asked = lamp; mode = how; if (t !== undefined) { halt(); go(t); } if (lamp && !same) light(); else redraw(); }
+  /** @param answer what decide() said at the moment t, when that is fixed: { verdict, earlier: [{branch, t}] } */
+  function ask(key, { how = 'answer', t, answer } = {}) {
+    const lamp = byKey.get(key) ?? null; const same = lamp === asked && how === mode; asked = lamp; mode = how; if (t !== undefined) { halt(); go(t); } given = answer ? { ...answer, t: now } : null;
+    if (lamp && !same) return light(); redraw(); return 0;
+  }
 
   /* ---- pointer and keys ---- */
   let held = false;
@@ -190,13 +210,13 @@ export function board({ h, lamps, start, stop, on }) {
   const near = (x, y, reach) => { let best; let far = reach; for (const s of spots) { const d = Math.hypot(s.x - x, s.y - y) - s.r; if (d < far) { far = d; best = s; } } return best; };
   box.addEventListener('pointerdown', (e) => {
     if (e.button || play.contains(e.target)) return; const [x, y] = at(e); tip.hidden = true;
-    if (y > H - RAIL) { halt(); held = true; box.setPointerCapture(e.pointerId); go(T(x)); line.focus({ preventScroll: true }); e.preventDefault(); }
+    if (y > ribbon() - 24 && y < H - foot) { halt(); held = true; box.setPointerCapture(e.pointerId); go(T(x)); line.focus({ preventScroll: true }); e.preventDefault(); }
   });
   box.addEventListener('click', (e) => { const [x, y] = at(e); if (y >= floor || play.contains(e.target)) return; const s = near(x, y, matchMedia('(pointer: coarse)').matches ? 14 : 5); if (s) { halt(); tip.hidden = true; on.pick(s.lamp); } });
   box.addEventListener('pointermove', (e) => {
     const [x, y] = at(e); if (held) return go(T(x)); if (e.pointerType !== 'mouse') return;
-    const s = y < floor ? near(x, y, 4) : undefined; box.style.cursor = s ? 'pointer' : y > H - RAIL && !play.contains(e.target) ? 'ew-resize' : ''; if (s === over) return; over = s ?? null; redraw(); tip.hidden = !s; if (!s) return;
-    const v = stateOf(s.lamp); tip.replaceChildren(h('b', {}, s.lamp.name), h('span', {}, v ? on.words(s.lamp, v, now) : `First failed on ${day.format(s.lamp.list[0].t)}`));
+    const s = y < floor ? near(x, y, 4) : undefined; box.style.cursor = s ? 'pointer' : y > ribbon() - 24 && y < H - foot && !play.contains(e.target) ? 'ew-resize' : ''; if (s === over) return; over = s ?? null; redraw(); tip.hidden = !s; if (!s) return;
+    const v = stateOf(s.lamp); tip.replaceChildren(h('b', {}, s.lamp.name), h('span', {}, mode === 'call' && s.lamp === asked ? 'Your call first. Then you see its history.' : v ? on.words(s.lamp, v, now) : `First failed on ${day.format(s.lamp.list[0].t)}`));
     tip.style.transform = `translate(${Math.max(4, Math.min(W - tip.offsetWidth - 4, s.x + s.r + 8))}px, ${s.y + tip.offsetHeight + 12 > H ? s.y - tip.offsetHeight - 8 : s.y + 8}px)`;
   });
   box.addEventListener('pointerleave', () => { tip.hidden = true; over = null; redraw(); });

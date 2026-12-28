@@ -8,9 +8,9 @@ Known Red is a shared memory of failed checks for coding agents, kept in [Meko](
 
 **[Open the live demo](https://known-red.pages.dev)**. It is a read-only copy of the history in Meko Cloud. You can paste a failed log there, and it is checked in your browser.
 
-[![The first page: two months of red checks over time, one failure as a ribbon that turns from "Not proven flaky" to "Seen before", and the answer below it](docs/dashboard.png)](https://known-red.pages.dev)
+[![The first screen: a board with one lamp for each different failure. Lines from 38 branches join and run into one lamp, and from there a green line leads to the answer "Seen before: rerun this commit once"](docs/dashboard.png)](https://known-red.pages.dev)
 
-Every mark is a real red check from GitHub, replayed over time. The failure in the picture is from Prometheus. It hit 27 branches, and for 14 days nobody had proof that it was flaky. Then a rerun of the same commit passed, and every later branch could be told.
+Every lamp is a different failure from GitHub, and two months of them can be played back. The one in the picture is a Vite test. When it went red on this branch, it had already failed the same way on 38 others, and 8 reruns of the same commit had passed. On the first screen you make the call yourself before you see that.
 
 ### What to check
 
