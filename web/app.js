@@ -1,6 +1,6 @@
 import { asOf, decide, worst, sameFailure, keyOf, VERDICTS } from './lib/match.js';
 import { parseLog } from './lib/parse.js';
-import { report } from './lib/report.js';
+import { recordText, report } from './lib/report.js';
 import { wall } from './wall.js';
 
 const app = document.getElementById('app');
@@ -197,19 +197,33 @@ function failures(id) {
 function history({ f, d }) {
   const all = byKey.get(keyOf(f)); const line = [...d.earlier, f].sort((a, b) => (a.at < b.at ? -1 : 1));
   if (line.length < 2) return null;
+  const told = line.map((r) => decide(r, asOf(all, r.at)).verdict); const since = told.indexOf('seen_before');
   const DID = { passed_on_rerun: ['green', 'Passed on a rerun'], failed_again: ['red', 'Failed again'], none: [null, 'No rerun recorded'] };
   return h('section', { class: 'history', 'aria-labelledby': 'history' }, h('div', { class: 'wide' },
     h('div', { class: 'aside' }, h('h2', { id: 'history' }, `One failure, ${plural(branches(line), 'branch', 'branches')}`),
       h('p', {}, h('a', { class: 'test', href: `#/f/${items.find((x) => x.f === f)?.id}` }, f.test)),
-      h('p', {}, 'Each branch hit the same test with the same error. The first had nothing to go on. Once a rerun had passed, every later branch could be told.'),
+      h('p', {}, 'Each branch hit the same test with the same error.', told[0] === 'no_record' && ' The first had nothing to go on.', since > 0 && told.slice(since).every((v) => v === 'seen_before') && ' Once a rerun had passed, every later branch could be told.'),
       h('p', { class: 'quiet' }, 'Imported from the project’s GitHub history. The answers are what Known Red gives for that moment, not something an agent was told at the time.',
         f.repo === 'yugabyte/meko' && ' The tested project is Meko’s own code. Meko is also where Known Red keeps its memory.')),
     h('div', { class: 'scroll' }, h('table', { class: 'line' }, h('thead', {}, h('tr', {}, ['Failed on', 'Branch', 'Answer at that moment', 'Then'].map((t) => h('th', { scope: 'col' }, t)))),
-      h('tbody', {}, line.map((r) => {
-        const { verdict } = decide(r, asOf(all, r.at)); const [mark, did] = DID[r.outcome] ?? DID.none;
+      h('tbody', {}, line.map((r, i) => {
+        const verdict = told[i]; const [mark, did] = DID[r.outcome] ?? DID.none;
         return h('tr', { 'data-verdict': verdict }, h('td', {}, day.format(new Date(r.at))), h('th', { scope: 'row' }, runOf(r, r.branch)),
           h('td', { class: 'said' }, h('span', { class: 'sign' }, shape(verdict), h('span', { class: 'word' }, SHORT[verdict]))), h('td', { class: 'did' }, h('span', {}, mark && h('i', { class: mark }), did)));
       }))))));
+}
+
+/** What is in Meko for this one failure. The text is the memory itself, made by the code that saves it. */
+function kept({ f }) {
+  const all = byKey.get(keyOf(f)); const n = all.length; const proofs = all.filter((r) => r.outcome === 'passed_on_rerun').length; const logs = all.filter((r) => r.log).length; const cause = causeOf(f);
+  const newest = all.reduce((a, b) => (a.at > b.at ? a : b));
+  return h('section', { class: 'kept', 'aria-labelledby': 'kept' }, h('div', { class: 'wide' },
+    h('div', { class: 'aside' }, h('h2', { id: 'kept' }, 'What Meko keeps'), h('p', {}, 'One case for this failure. Every branch and every agent adds to it and asks it, so nobody starts from zero.')),
+    h('dl', {},
+      h('div', {}, h('dt', {}, plural(n, 'failure')), h('dd', {}, 'One memory for each job that failed. The newest one, with its rerun:', h('q', {}, recordText(newest)))),
+      h('div', {}, h('dt', {}, plural(proofs, 'passing rerun')), h('dd', {}, 'The proof. Without one, the answer is never “Seen before”.')),
+      logs > 0 && h('div', {}, h('dt', {}, plural(logs, 'log part')), h('dd', {}, 'The failed part of the log, saved as a file, for when GitHub has deleted its own copy.')),
+      cause && h('div', {}, h('dt', {}, '1 known cause'), h('dd', {}, cause.text)))));
 }
 
 function home() {
@@ -223,7 +237,7 @@ function home() {
   }
   const { f, d } = x;
   return h('div', { class: 'home' }, promise, wall({ h, shape, items, byKey, first: x, end: data.taken, words: FIELD }), h('div', { class: 'wide' }, more),
-    history(x),
+    history(x), kept(x),
     h('section', { class: 'told', 'aria-labelledby': 'told' }, h('div', { class: 'wide' },
       h('div', { class: 'aside' }, h('h2', { id: 'told' }, 'What the agent reads'),
         h('p', {}, 'Claude Code or Codex asks through one tool call. It gets this text back before it changes any code.'),

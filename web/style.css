@@ -57,6 +57,9 @@ main { flex: 1; min-width: 0; min-height: 0; }
 .wall-now:focus-visible { outline-offset: 3px; }
 .wall-date { position: absolute; bottom: 0; background: var(--ink); color: #fff; font-weight: 650; padding: .1rem .6rem .15rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .wall-name { position: absolute; left: 0; top: 0; max-width: min(30rem, 70%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--ink); color: #fff; font-stretch: 84%; font-weight: 600; padding: .05rem .5rem .1rem; font-size: .9375rem; pointer-events: none; }
+.wall-tip { position: absolute; left: 0; top: 0; display: grid; max-width: min(26rem, 80%); background: var(--surface); border: 1px solid var(--ink); padding: .35rem .6rem .4rem; font-size: .875rem; line-height: 1.35; pointer-events: none; overflow-wrap: anywhere; }
+.wall-tip b { font-stretch: 86%; font-weight: 650; }
+.wall-tip[hidden] { display: none; }
 .wall-key { display: flex; flex-wrap: wrap; gap: .2rem 1.4rem; font-size: .875rem; color: var(--slate); padding-block: .45rem .55rem; }
 .wall-key span { display: inline-flex; align-items: center; gap: .45rem; }
 .thread { width: 26px; height: 2px; background: #97a3b8; }
@@ -103,8 +106,15 @@ main { flex: 1; min-width: 0; min-height: 0; }
 .home .actions { margin-block: 1.3rem 1.5rem; }
 .history, .told { padding-block: 2.6rem 3rem; }
 .history { background: var(--surface); border-top: 1px solid var(--line); }
+.kept { padding-block: 2.6rem 3rem; border-top: 1px solid var(--line); }
+.kept dl { margin: 0; }
+.kept dl > div { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: 1.5rem; padding: .9rem 0; border-bottom: 1px solid var(--line); }
+.kept dl > div:first-child { padding-top: 0; }
+.kept dt { font-stretch: 112%; font-weight: 720; font-size: 1.2rem; line-height: 1.3; }
+.kept dd { margin: 0; max-width: 46rem; overflow-wrap: anywhere; }
+.kept q { display: block; margin-top: .5rem; font-stretch: 88%; color: var(--slate); quotes: none; }
 .told { background: var(--ink); color: #fff; }
-.history > .wide, .told > .wide { display: grid; grid-template-columns: minmax(0, 21rem) minmax(0, 1fr); gap: 1.5rem 4rem; align-items: start; }
+.history > .wide, .kept > .wide, .told > .wide { display: grid; grid-template-columns: minmax(0, 21rem) minmax(0, 1fr); gap: 1.5rem 4rem; align-items: start; }
 .aside { display: grid; gap: .8rem; text-wrap: pretty; }
 .aside h2 { font-stretch: 120%; font-weight: 760; font-size: clamp(1.5rem, 2.4vw, 2.1rem); line-height: 1.08; letter-spacing: -.02em; text-wrap: balance; }
 .aside .test { font-stretch: 86%; font-weight: 650; overflow-wrap: anywhere; }
@@ -256,8 +266,9 @@ button.link { min-height: 2.75rem; padding: 0; border: 0; background: none; colo
   textarea { min-height: 8.5rem; }
   .wide { padding-inline: 1rem; }
   .home h1 { padding-top: 1.1rem; }
-  .history > .wide, .told > .wide { grid-template-columns: minmax(0, 1fr); }
-  .history, .told { padding-block: 1.8rem 2rem; }
+  .history > .wide, .kept > .wide, .told > .wide { grid-template-columns: minmax(0, 1fr); }
+  .kept dl > div { grid-template-columns: minmax(0, 1fr); gap: .15rem; }
+  .history, .kept, .told { padding-block: 1.8rem 2rem; }
   .line, .line tbody { display: block; }
   .line thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .line tr { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: .1rem .6rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }

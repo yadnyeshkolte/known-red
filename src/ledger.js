@@ -12,6 +12,7 @@
 // Meko ranks by likeness, so in a busy repo the lookalikes push the exact matches out. Searching one case avoids that.
 import { createHash } from 'node:crypto';
 import { keyOf, sameFailure, cleanBranch } from './match.js';
+import { OUTCOME_TEXT, recordText } from './report.js';
 
 const AGENT = 'known_red:ci';
 const FIELDS = {
@@ -28,12 +29,6 @@ const readMeta = (m) => (typeof m === 'string' ? JSON.parse(m) : m ?? {});
 /** The record written on the last line of a memory's text. Everything above it can hold a stranger's words. */
 const inText = (m) => { try { const r = JSON.parse(m.data.match(/\nRecord: (\{[^\n]*\})\s*$/)[1]); return pick(r, FIELDS[r.kind]); } catch { return undefined; } };
 const pick = (o, names) => Object.fromEntries(names.filter((n) => o[n] !== undefined).map((n) => [n, o[n]]));
-const OUTCOME_TEXT = {
-  passed_on_rerun: 'A rerun of the same commit passed.',
-  failed_again: 'A rerun of the same commit failed again.',
-  none: 'No rerun recorded.',
-};
-
 export async function pool(items, size, fn) {
   const out = []; let next = 0;
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
@@ -89,7 +84,7 @@ export class Ledger {
     const r = toRecord({ by: this.by, ...f });
     if (!r.key) return null; // no error text: it could never be matched exactly
     r.log ??= await this.keepLog(f);
-    return this.write(r, `CI failure ${r.key}. ${r.repo} test ${r.test} failed with: ${r.error.slice(0, 200)}. Branch ${r.branch}, commit ${r.sha.slice(0, 9)}, ${r.at.slice(0, 10)}. ${OUTCOME_TEXT[r.outcome]}`);
+    return this.write(r, recordText(r));
   }
 
   addOutcome(failure, outcome, at = new Date().toISOString()) {

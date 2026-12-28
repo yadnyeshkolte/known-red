@@ -31,3 +31,11 @@ export function summary(r) {
   }
   return `${lines.join('\n\n')}\n`;
 }
+
+export const OUTCOME_TEXT = {
+  passed_on_rerun: 'A rerun of the same commit passed.',
+  failed_again: 'A rerun of the same commit failed again.',
+  none: 'No rerun recorded.',
+};
+/** The text of a failure's memory in Meko. The dashboard shows it as it is stored. */
+export const recordText = (r) => `CI failure ${r.key}. ${r.repo} test ${r.test} failed with: ${r.error.slice(0, 200)}. Branch ${r.branch}, commit ${r.sha.slice(0, 9)}, ${r.at.slice(0, 10)}. ${OUTCOME_TEXT[r.outcome]}`;
