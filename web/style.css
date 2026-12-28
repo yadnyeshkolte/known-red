@@ -266,5 +266,5 @@ table { border-collapse: collapse; width: 100%; font-size: .9375rem; background:
   .mark-met { grid-area: 1 / 2; }
 }
 @media (max-width: 560px) { .agents { font-size: .8125rem; } .agents :is(th, td) { padding: .5rem .35rem; } }
-@media (max-width: 380px) { .readout { grid-template-columns: repeat(2, auto); justify-content: start; column-gap: 2rem; } }
+@media (max-width: 380px) { .readout { grid-template-columns: repeat(2, auto); width: 100%; justify-content: start; column-gap: 2rem; } }
 @media (forced-colors: active) { .red, .green, .bar i { forced-color-adjust: none; } }

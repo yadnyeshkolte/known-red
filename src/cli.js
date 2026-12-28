@@ -44,7 +44,7 @@ const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
 async function open() {
   const s = settings({ local: opt.local });
-  const ledger = await new Ledger(await new Meko({ ...s, patient: ['build', 'learn', 'import', 'cause'].includes(process.argv[2]) ? 5 : 0 }).connect(), { name: opt.pack }).open();
+  const ledger = await new Ledger(await new Meko({ ...s, patient: ['build', 'serve', 'learn', 'import', 'cause'].includes(process.argv[2]) ? 5 : 0 }).connect(), { name: opt.pack }).open();
   ledger.engine = s.isLocal ? 'Meko on this computer' : 'Meko Cloud';
   return ledger;
 }

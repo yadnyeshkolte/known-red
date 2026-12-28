@@ -48,13 +48,23 @@ export async function build(ledger) {
   return `Wrote dist/ with ${data.failures.length} failures and ${data.causes.length} causes from ${data.engine}.`;
 }
 
-export function handler(ledger, port, check = checkRun) {
-  let cache = null; let cachedAt = 0;
-  const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
-  const data = () => {
-    if (!cache || Date.now() - cachedAt > 60_000) { cache = snapshot(ledger, true); cachedAt = Date.now(); cache.catch(() => { cache = null; }); }
-    return cache;
+/** Keeps the answer of a slow read. The time starts when the read is done, so a read that takes longer than `ms` is not started again and again. */
+export function keepFor(ms, read, now = Date.now) {
+  let kept = null;
+  return {
+    get() {
+      if (kept && now() <= kept.until) return kept.value;
+      const mine = kept = { until: Infinity, value: read() };
+      mine.value.then(() => { mine.until = now() + ms; }, () => { if (kept === mine) kept = null; });
+      return mine.value;
+    },
+    drop() { kept = null; },
   };
+}
+
+export function handler(ledger, port, check = checkRun) {
+  const data = keepFor(60_000, () => snapshot(ledger, true));
+  const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const handle = async (req, res) => {
     const send = (code, body, type = TYPES['.json']) => {
       res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', ...SAFE });
@@ -70,10 +80,10 @@ export function handler(ledger, port, check = checkRun) {
         for await (const part of req) { body += part; if (body.length > 2000) return send(413, { error: 'Too long.' }); }
         let link;
         try { link = JSON.parse(body).link; } catch { return send(400, { error: 'That is not JSON.' }); }
-        try { const r = await check(ledger, link); cache = null; return send(200, r); } catch (e) { return send(400, { error: e.message }); }
+        try { const r = await check(ledger, link); data.drop(); return send(200, r); } catch (e) { return send(400, { error: e.message }); }
       }
       if (req.method !== 'GET') return send(405, { error: 'Not allowed.' });
-      if (path === '/data.json') return send(200, await data());
+      if (path === '/data.json') return send(200, await data.get());
       const lib = path.match(/^\/lib\/([\w.]+)$/)?.[1];
       if (lib) return LIB.has(lib) ? send(200, await readFile(join(ROOT, 'src', lib)), TYPES['.js']) : send(404, { error: 'Not found.' });
       const base = join(ROOT, 'web'); const file = normalize(join(base, path === '/' ? 'index.html' : decodeURIComponent(path)));
@@ -83,7 +93,7 @@ export function handler(ledger, port, check = checkRun) {
       return send(e.code === 'ENOENT' || e.code === 'EISDIR' ? 404 : 500, { error: e.code === 'ENOENT' ? 'Not found.' : 'Something went wrong. See the terminal.' }), e.code !== 'ENOENT' && console.error(e);
     }
   };
-  return Object.assign(handle, { warm: () => data().catch(() => {}) });
+  return Object.assign(handle, { warm: () => data.get().catch(() => {}) });
 }
 
 export function serve(ledger, port) {
