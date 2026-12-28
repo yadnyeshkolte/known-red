@@ -6,14 +6,14 @@ Everything we measured, including the three tests that missed the rules we set f
 
 We wrote down four marks and froze the rules. Then we replayed every red job of four public projects (yugabyte/meko, vitejs/vite, prometheus/prometheus, containerd/containerd) in time order. November filled the memory and December was the question. An answer could only see what had finished before that job finished.
 
-Runs that we had already looked at while building are counted apart, so the first column is the one that counts. You can print this table without a key: `node eval/december.js`.
+Runs that we had already looked at while building are counted apart, so the 2,651 are the ones that count. You can print this table without a key: `node eval/december.js`.
 
 | Mark | Needed | 2,651 jobs we had never looked at | All 2,993 jobs |
 |---|---|---|---|
 | Told "Seen before", and the first rerun passed | 85% | **Missed:** 75% (100 of 134) | 75% (117 of 156) |
 | The same for "No earlier record", for comparison | 10 points lower | **Missed:** 86% (64 of 74), so 11 points higher | 89% (78 of 88) |
 | Went red, then green, and Known Red already knew it | 45% | **Missed:** 42% (128 of 305) | 42% (150 of 357) |
-| Real failures wrongly called "Seen before" | 0 | **Reached:** 0 of 12 | the same 12 |
+| Real failures wrongly called "Seen before" | 0 | None of the 12 is new, see below | **Reached:** 0 of 12 |
 | An outside server did not answer, and a rerun passed | 90% | Too few to tell: 4 of 4 | the same 4 |
 
 The first two rows are one mark. No rule was changed afterwards to pass.
@@ -29,7 +29,7 @@ The first two rows are one mark. No rule was changed afterwards to pass.
 
 - 974 of the 2,651 jobs had a log without a failed test that Known Red can read, such as a build or lint error.
 - Only jobs that somebody chose to rerun can be scored: 134 of the 421 with "Seen before".
-- The 12 real failures are the same 12 as in the smaller test below.
+- The 12 real failures are the same 12 as in the smaller test below, asked again with the whole history. We had seen them while building, so that mark is much weaker than the others. Some are from November.
 - The 9 server failures that nobody reran were read by hand. All were real problems outside the project.
 - `eval/december.js` gives one of the 2,651 jobs a different answer than the first run did (421 "Seen before" instead of 422). The first run also remembered jobs with more than 25 failed tests, which Known Red never saves. No mark changes.
 

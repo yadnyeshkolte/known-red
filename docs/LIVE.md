@@ -21,6 +21,10 @@ These rules were written on 28 December 2026, before the first answer.
 - **Later attempts are read too.** A job that is red again and passes on a third attempt counts as flaky in the second score, never as a passed first rerun.
 - Older answers are checked less often, to stay within GitHub's limit for requests.
 
+## Changed on 28 December 2026, 14:30 UTC
+
+Still 43 answers and no rerun, so nothing had been scored. The wording of the advice changed ("red again proves nothing either way"), and an answer now says how often the first rerun passed. The rules that choose the answer did not change.
+
 ## How it runs
 
-A scheduled GitHub job runs it every 15 minutes and saves the answers on the [`live` branch](https://github.com/yadnyeshkolte/known-red/tree/live). To run it yourself: `node eval/live.js add <folder>` saves new answers, `node eval/live.js score <folder>` reads the reruns and prints the score.
+A GitHub job is set to run every 15 minutes. GitHub's timer had not started it once by 28 December, so until it does, we start the same job by hand. It saves the answers on the [`live` branch](https://github.com/yadnyeshkolte/known-red/tree/live). To run it yourself: `node eval/live.js add <folder>` saves new answers, `node eval/live.js score <folder>` reads the reruns and prints the score.

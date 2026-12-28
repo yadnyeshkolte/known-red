@@ -108,7 +108,7 @@ export function wall({ h, shape, items, byKey, first, end, words }) {
   function answer() {
     const d = ask(asked, now); const text = day.format(now); date.textContent = text;
     const known = inTime.filter((m) => m.t <= now); const proven = known.filter((m) => green(m, now)).length;
-    memory.textContent = known.length ? `By ${text}, Meko remembers ${num.format(known.length)} failures. ${num.format(proven)} of them passed on a rerun.` : `On ${text} there is nothing to remember yet.`;
+    memory.textContent = known.length ? `Replayed from GitHub history. By ${text}: ${num.format(known.length)} failures, ${num.format(proven)} of them passed on a rerun.` : `Replayed from GitHub history. On ${text} there is nothing to remember yet.`;
     const mine = marks.filter((m) => m.key === asked.key); const past = mine.filter((m) => m.t <= now); const on = new Set(past.map((m) => m.f.branch)).size;
     life.textContent = past.length ? `${asked.f.repo}: failed ${past.length === 1 ? 'once' : `${past.length} times`} on ${on} ${on === 1 ? 'branch' : 'branches'} so far` : `${asked.f.repo}: it has not failed yet`;
     if (choose.value !== asked.key) { if (![...choose.options].some((o) => o.value === asked.key)) choose.prepend(h('option', { value: asked.key }, short(asked))); choose.value = asked.key; }

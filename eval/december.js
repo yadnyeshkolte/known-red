@@ -7,9 +7,10 @@ const lines = (p) => readFileSync(new URL(p, import.meta.url), 'utf8').trim().sp
 const idOf = (x) => `${x.repo} ${x.run} ${x.job}`;
 export const MARKS = { first: 85, better: 10, coverage: 45, connection: 90 };
 
-export function replayDecember(jobs, failures) {
+/** @param ask which jobs get an answer. All of them stay in the memory. */
+export function replayDecember(jobs, failures, ask = (j) => j.at >= '2026-12-01') {
   const ends = new Map(jobs.map((j) => [idOf(j), j.end])); const inJob = Map.groupBy(failures, idOf); const memory = Map.groupBy(failures, keyOf);
-  return jobs.filter((j) => j.at >= '2026-12-01').map((j) => {
+  return jobs.filter(ask).map((j) => {
     if (j.kind !== 'read') return { ...j, answer: j.kind };
     const told = (inJob.get(idOf(j)) ?? []).map((f) => decide({ ...f, attempt: 1 }, memory.get(keyOf(f)).filter((m) => ends.get(idOf(m)) <= j.end && m.run !== j.run)
       .map((m) => (m.outcome === 'passed_on_rerun' && m.rerunAt <= j.end ? m : { ...m, outcome: 'none' }))));
@@ -30,7 +31,10 @@ export function december(jobs = lines('../data/jobs.jsonl'), failures = lines('.
     const green = list.filter((j) => j.passed && !['status job', 'log deleted'].includes(j.answer));
     return { jobs: list.length, answers: Object.fromEntries(Object.entries(Object.groupBy(list, (j) => j.answer)).map(([k, l]) => [k, count(l)])), connection: count(list.filter((j) => j.connection)), coverage: { of: green.length, known: green.filter((j) => ['seen_before', 'main_broken'].includes(j.answer)).length } };
   };
-  return { marks: MARKS, fresh: sum(all.filter((j) => !j.looked)), all: sum(all) }; // fresh: without every run that we had looked at while building
+  // The 12 failures that a person read and that a change fixed. We knew them already, so they are not part of `fresh`. They are asked again with the whole history.
+  const known = new Set(JSON.parse(readFileSync(new URL('cases.json', import.meta.url))).filter((c) => c.truth === 'real').map(idOf));
+  const real = replayDecember(jobs, failures, (j) => known.has(idOf(j)));
+  return { marks: MARKS, real: { of: real.length, wrong: real.filter((j) => j.answer === 'seen_before').length }, fresh: sum(all.filter((j) => !j.looked)), all: sum(all) }; // fresh: without every run that we had looked at while building
 }
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {
@@ -43,4 +47,5 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
     console.log(`Of the jobs that went red and then green, known before: ${pct(part.coverage.known, part.coverage.of)}. Needed: ${MARKS.coverage}%.`);
     console.log(`An outside server did not answer: ${part.connection.jobs} jobs, ${part.connection.rerun} rerun, ${part.connection.ever} of those passed. Needed: ${MARKS.connection}%. Too few to decide.`);
   }
+  console.log(`\n${r.real.of} real failures that we already knew, asked again with this history. Wrongly called "Seen before": ${r.real.wrong}. Needed: 0.`);
 }

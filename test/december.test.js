@@ -6,9 +6,10 @@ const F = { repo: 'o/r', test: 'TestA', error: 'connection was lost while readin
 const job = (run, at, end, more) => ({ repo: 'o/r', run, job: 'go', at, end, kind: 'read', ...more });
 
 test('the December result that is published comes out of the data in this repo', () => {
-  const { fresh, all } = december(); const { seen_before: seen, no_record: none } = fresh.answers;
+  const { fresh, all, real } = december(); const { seen_before: seen, no_record: none } = fresh.answers;
   assert.deepEqual([fresh.jobs, all.jobs], [2651, 2993]);
   assert.deepEqual([seen.first, seen.rerun, seen.ever, none.first, none.rerun, none.ever], [100, 134, 125, 64, 74, 72]);
+  assert.deepEqual(real, { of: 12, wrong: 0 });
   assert.deepEqual(fresh.coverage, { of: 305, known: 128 });
   assert.deepEqual([fresh.connection.rerun, fresh.connection.ever], [4, 4]);
 });

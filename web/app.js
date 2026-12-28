@@ -247,15 +247,15 @@ function kept({ f }) {
 }
 
 /** What the December test had to reach, and what it reached. Used on the first page and on the result page. */
-function marksOf({ marks, fresh }) { // met: true, false, or undefined when there was too little to decide
-  const { seen_before: seen, no_record: none } = fresh.answers; const real = data.test.filter((t) => t.truth === 'real'); const wrong = real.filter((t) => t.verdict === 'seen_before').length;
+function marksOf({ marks, fresh, real }) { // met: true, false, or undefined when there was too little to decide
+  const { seen_before: seen, no_record: none } = fresh.answers;
   const share = (a, b) => Math.round((a / b) * 100); const gap = share(seen.first, seen.rerun) - share(none.first, none.rerun);
   const track = (value, need) => h('div', { class: 'track-line', 'aria-hidden': 'true' }, h('i', { style: { width: `${value}%` } }), need !== undefined && h('b', { style: { left: `${need}%` } }));
   const line = (met, title, value, small, bar) => h('li', { 'data-met': String(met) }, h('p', { class: 'mark-title' }, title), h('p', { class: 'mark-value' }, h('strong', {}, value), h('span', {}, small)), bar, h('p', { class: 'mark-met' }, met === undefined ? 'Too few to tell' : met ? 'Reached' : 'Missed'));
   return h('ul', { class: 'marks' },
     line(share(seen.first, seen.rerun) >= marks.first && gap >= marks.better, 'Told “Seen before”, and the first rerun passed', percent(seen.first, seen.rerun), `${seen.first} of ${seen.rerun} jobs. Needed: ${marks.first}%, and ${marks.better} points more than “No earlier record”, which had ${percent(none.first, none.rerun)}.`, track(share(seen.first, seen.rerun), marks.first)),
     line(share(fresh.coverage.known, fresh.coverage.of) >= marks.coverage, 'Went red, then green, and Known Red already knew it', percent(fresh.coverage.known, fresh.coverage.of), `${fresh.coverage.known} of ${fresh.coverage.of} jobs. Needed: ${marks.coverage}%.`, track(share(fresh.coverage.known, fresh.coverage.of), marks.coverage)),
-    line(wrong === 0, 'Real failures wrongly called “Seen before”', `${wrong} of ${real.length}`, 'Checked by hand. Needed: none.'),
+    line(real.wrong === 0, 'Real failures wrongly called “Seen before”', `${real.wrong} of ${real.of}`, `Needed: none. We knew these ${real.of} from an earlier test and asked them again, so they are not new. It is a small number.`),
     line(undefined, 'An outside server did not answer, and a rerun passed', `${fresh.connection.ever} of ${fresh.connection.rerun}`, `Needed: ${marks.connection}%. Four jobs are too few to say.`));
 }
 
@@ -363,7 +363,7 @@ function proof() {
   const wrong = n(real, 'seen_before'); const { december: dec, blind } = data; const seen = dec?.fresh.answers.seen_before; const none = dec?.fresh.answers.no_record;
   const limits = h('h2', { tabindex: '-1' }, 'What these tests do not show');
   return h('div', { class: 'page' }, h('h1', {}, 'Known Red missed two of its four marks'),
-    dec && [h('p', { class: 'lead' }, `We replayed every red job of four public projects in December, in time order. ${num.format(dec.fresh.jobs)} of them we had never looked at, and those count here. The marks were written down before any of those logs was read.`),
+    dec && [h('p', { class: 'lead' }, `We replayed every red job of four public projects in December, in time order. ${num.format(dec.fresh.jobs)} of them we had never looked at, and the results below count only those, unless they say otherwise. The marks were written down before any of those logs was read.`),
       marksOf(dec),
       h('section', { class: 'block' }, h('h2', {}, 'What that taught us'),
         h('p', {}, `“Seen before” finds the failures that come back most, and those also fail their reruns more often. Of the ${seen.rerun - seen.first} jobs that were red again, ${seen.ever - seen.first} still passed later on the same commit. Known Red used to say “red again means it is yours”. That was wrong. Now it says that it proves nothing, and it shows how often the first rerun passed.`),

@@ -8,16 +8,16 @@ Known Red is a shared memory of failed checks for coding agents, kept in [Meko](
 
 **[Open the live demo](https://known-red.pages.dev)**. It is a read-only copy of the history in Meko Cloud. You can paste a failed log there, and it is checked in your browser.
 
-[![The first page: a failure that was seen before, with a map of the branches it was seen on](docs/dashboard.png)](https://known-red.pages.dev)
+[![The first page: two months of red checks over time, one failure as a ribbon that turns from "Not proven flaky" to "Seen before", and the answer below it](docs/dashboard.png)](https://known-red.pages.dev)
 
-The failure in the picture is real, and it is from Meko's own project. On 24 November the test failed on one branch. It had already failed the same way on seven others, and four of those runs had passed on a rerun with no code change.
+Every mark is a real red check from GitHub, replayed over time. The failure in the picture is from Prometheus. It hit 27 branches, and for 14 days nobody had proof that it was flaky. Then a rerun of the same commit passed, and every later branch could be told.
 
 ### What to check
 
 | Part | What to look at | Proof |
 |---|---|---|
 | What Meko does here | Memory, shared memory, knowledge base, artifacts, self-learning, conversations and traces | [What each part holds](#how-it-uses-meko), [`src/ledger.js`](src/ledger.js), [`src/notes.js`](src/notes.js) |
-| The data | 303 real failures from four public projects, none made up | [Browse them](https://known-red.pages.dev/#/failures), [`data/`](data) |
+| The data | 3,826 real failures of four public projects in two months, none made up | [Browse them](https://known-red.pages.dev/#/failures), [`data/`](data) |
 | Tests and replay | Tests on every push, and a replay that needs no key | [Test runs](https://github.com/yadnyeshkolte/known-red/actions), [`test/`](test), [`eval/`](eval) |
 | How it decides | A rerun of the same commit is the proof, and a person approves every cause before agents see it | [The rules](src/match.js), [the answers](#the-answers) |
 | Honest results | What works, what does not, and by how much | [Test results](docs/RESULTS.md), [limits](#limits) |
@@ -127,7 +127,7 @@ The loop that makes it better over time: one agent is told "rerun once", the rer
 |---|---|---|
 | Told "Seen before", and the first rerun passed | 85%, and 10 points more than "No earlier record" | **Missed:** 75% (100 of 134). "No earlier record" had 86% |
 | Went red, then green, and Known Red already knew it | 45% | **Missed:** 42% (128 of 305) |
-| Real failures wrongly called "Seen before" | 0 | **Reached:** 0 of 12 |
+| Real failures wrongly called "Seen before" | 0 | **Reached:** 0 of 12. We knew these 12 from an earlier test, so they are not part of the 2,651 |
 | An outside server did not answer, and a rerun passed | 90% | Too few to tell: 4 of 4 |
 
 This changed the advice. Known Red used to say "red again means it is yours". But of the 34 "Seen before" jobs that were red again, 25 still passed later on the same commit. A second test is [answering new failures before anybody reruns them](docs/LIVE.md).
