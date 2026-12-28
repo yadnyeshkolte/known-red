@@ -10,7 +10,7 @@ export async function checkFailure(ledger, { excerpt, ...failure }, { trace = tr
   const found = await ledger.find(f);
   const decision = decide(f, found.failures);
   const cause = found.causes.at(-1); // same repo, test and error, and approved: worth showing whatever the verdict
-  const conversation = trace ? await ledger.trace(f, decision, cause) : undefined;
+  const conversation = trace ? await ledger.trace(f, decision, cause).catch(() => undefined) : undefined; // an answer that cannot be saved is still an answer
   return { failure: f, ...decision, cause, conversation, known: found.failures.map((r) => ({ rid: r.rid, log: r.log })) };
 }
 

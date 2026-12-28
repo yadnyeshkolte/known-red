@@ -7,6 +7,7 @@
 //   cause    an approved cause and the pull request that fixes it (promoted to the datapack's shared memory)
 // Promoting moves a memory: it leaves search and loses its metadata. So a cause carries its whole record in its text.
 // The failed part of each log is a file (a Meko artifact). A file can only be read by its hash, so the failure's record holds it. On Meko's free plan a file expires 30 days after it was last read.
+// With a key of their own, each member of a datapack searches and opens only what they saved. The list shows an owner everyone's text. So on Meko Cloud every record is also written into its text.
 // Every distinct failure has its own case in Meko: one conversation id for its records, one for the answers given about it.
 // Meko ranks by likeness, so in a busy repo the lookalikes push the exact matches out. Searching one case avoids that.
 import { createHash } from 'node:crypto';
@@ -24,6 +25,8 @@ const FIELDS = {
 const HASH = /^[0-9a-f]{64}$/;
 const HEX = [...'0123456789abcdef'];
 const readMeta = (m) => (typeof m === 'string' ? JSON.parse(m) : m ?? {});
+/** The record written on the last line of a memory's text. Everything above it can hold a stranger's words. */
+const inText = (m) => { try { const r = JSON.parse(m.data.match(/\nRecord: (\{[^\n]*\})\s*$/)[1]); return pick(r, FIELDS[r.kind]); } catch { return undefined; } };
 const pick = (o, names) => Object.fromEntries(names.filter((n) => o[n] !== undefined).map((n) => [n, o[n]]));
 const OUTCOME_TEXT = {
   passed_on_rerun: 'A rerun of the same commit passed.',
@@ -48,7 +51,7 @@ export function toRecord(f) {
 const PROPOSED = 'Proposed cause '; // how the text of a proposal and of a person's decision starts
 
 export class Ledger {
-  constructor(meko, { name = 'ci-failures' } = {}) { this.meko = meko; this.name = name; this.read = new Map(); this.lostLogs = 0; }
+  constructor(meko, { name = 'ci-failures' } = {}) { this.meko = meko; this.name = name; this.read = new Map(); this.lostLogs = 0; this.wait = 1000; }
   // by: which agent is writing ("claude-code", "codex"). Unset for imports and the command line.
 
   async open() {
@@ -77,7 +80,8 @@ export class Ledger {
 
   async write(record, text, conversation = this.caseOf(record.key)) {
     const meta = pick(record, FIELDS[record.kind]);
-    const r = await this.ask('memory_add', { conversation_id: conversation, text, metadata: this.meko.metaAsText ? JSON.stringify(meta) : meta });
+    const full = this.canPage || record.kind === 'cause' ? `${text}\nRecord: ${JSON.stringify(meta)}` : text;
+    const r = await this.ask('memory_add', { conversation_id: conversation, text: full, metadata: this.meko.metaAsText ? JSON.stringify(meta) : meta });
     return r.results?.[0]?.id;
   }
 
@@ -155,7 +159,7 @@ export class Ledger {
     if (!key) throw new Error('A cause needs the repo, the test and its error text.');
     const at = new Date().toISOString();
     const record = { kind: 'cause', rid: `${key}#${pr ?? at}`, key, repo, test, text, pr, merged, at, by };
-    const id = await this.write(record, `Known cause for CI failure ${key}. ${text}\nRecord: ${JSON.stringify(record)}`);
+    const id = await this.write(record, `Known cause for CI failure ${key}. ${text}`);
     if (!id) throw new Error('Meko did not save the cause.');
     await this.ask('memory_promote', { memory_ids: [id] });
     this.shared = undefined;
@@ -164,10 +168,7 @@ export class Ledger {
 
   /** The shared causes. Read once, because they change rarely. */
   causes() {
-    this.shared ??= this.pages({ promoted: true }, 'promoted_memories').then((rows) => rows.flatMap((m) => {
-      const json = m.data?.match(/\nRecord: (\{.*\})\s*$/s)?.[1];
-      try { return json ? [pick(JSON.parse(json), FIELDS.cause)] : []; } catch { return []; }
-    }));
+    this.shared ??= this.pages({ promoted: true }, 'promoted_memories').then((rows) => rows.map(inText).filter((r) => r?.kind === 'cause'));
     this.shared.catch(() => { this.shared = undefined; });
     return this.shared;
   }
@@ -181,6 +182,20 @@ export class Ledger {
     return rows;
   }
 
+  /** What other members of the datapack saved. Meko shows it only to an owner or a maintainer; for everyone else this is empty. Kept for a minute, so one run with many failures reads it once. */
+  team() {
+    if (!this.meko.can('memory_get_all', 'user_id')) return [];
+    if (this.others && Date.now() - this.others.at < 60_000) return this.others.rows;
+    const rows = this.ask('memory_get_all', { page: 1, page_size: 1 }).then(async ({ authors = [], memories = [] }) => {
+      if (!authors.length || (authors.length === 1 && memories[0]?.is_mine !== false)) return []; // nobody else has saved anything
+      const lists = await pool(authors, 4, (a) => this.pages({ user_id: a.user_id }, 'memories'));
+      return lists.flat().filter((m) => m.is_mine === false).map(inText).filter(Boolean);
+    });
+    this.others = { at: Date.now(), rows };
+    rows.catch(() => { this.others = undefined; });
+    return rows;
+  }
+
   /** Meko Cloud lists memories in pages. Meko on a computer lists only the newest 20. */
   get canPage() { return this.meko.can('memory_get_all', 'page'); }
 
@@ -188,10 +203,10 @@ export class Ledger {
   async find(failure, limit = 100) {
     const key = keyOf(failure);
     if (!key) return { failures: [], causes: [] };
-    const [{ results = [] }, causes] = await Promise.all([
-      this.ask('memory_search', { query: `CI failure ${key}. ${failure.repo} test ${failure.test}`.slice(0, 900), run_id: this.caseOf(key), limit }), this.causes(),
+    const [{ results = [] }, causes, team] = await Promise.all([
+      this.ask('memory_search', { query: `CI failure ${key}. ${failure.repo} test ${failure.test}`.slice(0, 900), run_id: this.caseOf(key), limit }), this.causes(), this.team(),
     ]);
-    const all = results.map((r) => readMeta(r.metadata));
+    const all = [...results.map((r) => readMeta(r.metadata)), ...team];
     const exact = all.filter((m) => m.key === key && (m.kind !== 'failure' || sameFailure(failure, m)));
     return { ...join(exact), causes: causes.filter((c) => c.key === key).sort((a, b) => (a.at < b.at ? -1 : 1)) }; // newest last
   }
@@ -209,6 +224,7 @@ export class Ledger {
     const list = (await this.pages({}, 'memories')).filter((m) => typeof m.data !== 'string' || m.data.startsWith(start));
     // Records never change once saved, so each one is read only once.
     return pool(list, 8, async (m) => {
+      if (m.is_mine === false) return inText(m) ?? {}; // Meko refuses to open it
       if (!this.read.has(m.id)) this.read.set(m.id, readMeta((await this.ask('memory_get_by_id', { memory_id: m.id })).metadata));
       return this.read.get(m.id);
     });
@@ -235,15 +251,27 @@ export class Ledger {
   /** Saves why an agent was told what it was told, next to earlier answers about the same failure. */
   async trace(failure, decision, cause) {
     const key = keyOf(failure);
-    const c = await this.meko.call('conversation_create', { datapack_id: this.pack, agent_id: AGENT, title: `${failure.repo} ${failure.test}`.slice(0, 180), ...(key && { session_id: this.caseOf(key, 'answers') }) });
-    await this.meko.call('conversation_add_message', {
+    const start = (part) => this.meko.call('conversation_create', { datapack_id: this.pack, agent_id: AGENT, title: `${failure.repo} ${failure.test}`.slice(0, 180), ...(part && { session_id: this.caseOf(key, part) }) });
+    // A conversation belongs to whoever started it, and Meko tells everyone else that it does not exist. They get one of their own.
+    const c = await start(key && 'answers').catch(async (e) => {
+      if (!key || !/not found/.test(e.message)) throw e;
+      const { criteria } = await this.ask('memory_get_all', { mine: true });
+      return start(criteria?.user_id && `answers ${criteria.user_id}`);
+    });
+    const message = {
       conversation_id: c.id, datapack_id: this.pack, agent_id: AGENT,
       input: `Is this failure mine? ${failure.repo}, ${failure.test}, branch ${cleanBranch(failure.branch)}, commit ${failure.sha.slice(0, 9)}: ${failure.error}`,
       output: `${decision.title}. ${decision.advice}`,
       reasoning: `${decision.reason}${cause ? ` Known cause reused: ${cause.text}${cause.pr ? ` (${cause.pr})` : ''}${cause.by ? ` Found by ${cause.by}.` : ''}` : ''}${this.by ? ` Asked by ${this.by}.` : ''}`,
       plan: [decision.advice],
-    });
-    return c.id;
+    };
+    // Meko Cloud sometimes does not know a conversation it has just created.
+    for (let tries = 0; ; tries++) {
+      try { await this.meko.call('conversation_add_message', message); return c.id; } catch (e) {
+        if (tries === 2 || !/not found/.test(e.message)) throw e;
+        await new Promise((r) => setTimeout(r, this.wait));
+      }
+    }
   }
 }
 

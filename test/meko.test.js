@@ -14,3 +14,15 @@ test('a slow Meko is not reported as switched off', async () => {
   const slow = broken(new DOMException('timed out', 'TimeoutError'));
   await assert.rejects(new Meko({ url: LOCAL, token: 't', fetch: slow }).connect(), /did not answer initialize within 45 seconds/);
 });
+
+test('a read is sent again when the connection drops, a write never is', async () => {
+  const sent = []; const drop = async (url, { body }) => {
+    const { params } = JSON.parse(body); sent.push(params.name);
+    if (sent.length < 3) throw new TypeError('fetch failed');
+    return new Response(JSON.stringify({ result: { content: [{ type: 'text', text: '{"total":1}' }] } }));
+  };
+  const meko = new Meko({ url: CLOUD, token: 'k', fetch: drop }); meko.wait = 1;
+  assert.equal((await meko.call('memory_get_all', {})).total, 1); assert.equal(sent.length, 3);
+  sent.length = 0;
+  await assert.rejects(meko.call('memory_add', {}), /Cannot reach Meko/); assert.equal(sent.length, 1);
+});

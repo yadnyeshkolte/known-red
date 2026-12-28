@@ -82,7 +82,7 @@ The agent tools cannot approve a finding. `record_cause` only saves a proposal. 
 
 | Part of Meko | What it holds |
 |---|---|
-| **Datapack** | One shared history for all agents that use the same key |
+| **Datapack** | One shared history for a team. Each person can use a key of their own |
 | **Memory** | One record per failed test, and one per rerun result |
 | **Shared memory** | Approved causes with a link to the fix, and which agent found them, promoted so that everyone in the datapack has them |
 | **Artifacts** | The part of each CI log about the failed test. When no cause is known, the answer lists up to three from earlier failures, and `read_saved_log` opens them |
@@ -91,6 +91,8 @@ The agent tools cannot approve a finding. `record_cause` only saves a proposal. 
 | **Conversations and decision traces** | Every answer, with its reasoning and plan, filed under the failure it is about |
 
 Each distinct failure gets its own fixed conversation id. Meko's search ranks by likeness, and in a busy repo the lookalikes push the exact matches out: in our first version, 50 results held none of 20 matching records. Searching inside one case returned every record for all 40 failures we tried on Meko Cloud and all 109 on a local Meko. The code then checks each record again before it uses it.
+
+It also works between people. We ran it with two Meko accounts: a cause proposed from one was approved from the other, the owner's, and then came with the next answer to the account that had asked.
 
 The loop that makes it better over time: one agent is told "rerun once", the rerun passes, `rerun` records that, and the next agent on another branch gets proof instead of a guess.
 
@@ -113,7 +115,7 @@ So it pays off where the same failures keep coming back. In our data, 27 of the 
 - It reads logs from GitHub Actions for Go, Vitest, Jest, Node's own test runner, pytest and Python's unittest. A failed build without a failed test has to be read by hand.
 - An earlier failure on your own feature branch is never used as evidence, because it may be your own break.
 - "Same error" means the same first 24 words after removing numbers, file paths and line references. So "got 5, want 6" and "got 7, want 8" count as the same error.
-- Meko Cloud says a member's search covers only their own memories (we have not tested this with two members). Agents that share one key share everything. Teammates with separate keys share the causes, not yet the failure records.
+- What a team shares depends on the role in Meko. We tested this with two Meko Cloud accounts, each with its own key. Approved causes reach everyone. The owner's checks and dashboard also use the failures that teammates saved. A person with the Member role gets the causes and their own failures, not other people's. Meko's docs say a Maintainer sees what the owner sees; we have not tested that. Agents that share one key share everything.
 - It saves part of each failed test's log in your Meko, up to 24,000 characters for each failure. GitHub hides the secrets it knows about, but anything else a test prints is saved too. On Meko's free plan a saved file expires 30 days after it was last read. The datapack's owner can delete files in the Meko portal.
 - Meko's free plan has a lifetime limit on searches. A check uses one search for each distinct failed test.
 

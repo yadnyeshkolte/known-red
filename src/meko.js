@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 export const CLOUD = 'https://mcp.mekodata.ai/mcp';
 export const LOCAL = 'http://127.0.0.1:7777/mcp';
+const READS = /^(memory_get_all|memory_get_by_id|memory_search|datapack_list|artifact_get)$/; // safe to send twice
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function settings({ local = false } = {}) {
@@ -20,7 +21,7 @@ export function settings({ local = false } = {}) {
 
 export class Meko {
   constructor({ url, token, fetch: f = fetch }) {
-    Object.assign(this, { url, token, fetch: f, id: 0, session: null });
+    Object.assign(this, { url, token, fetch: f, id: 0, session: null, wait: 1000 });
   }
 
   async connect() {
@@ -42,12 +43,14 @@ export class Meko {
     };
     if (this.session) headers['Mcp-Session-Id'] = this.session;
     const body = JSON.stringify({ jsonrpc: '2.0', method, ...(params && { params }), ...(!note && { id: ++this.id }) });
+    const again = method !== 'tools/call' || READS.test(params.name);
     let res;
     for (let tries = 0; ; tries++) {
       try {
         res = await this.fetch(this.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(45_000) });
       } catch (e) {
         if (e.name === 'TimeoutError') throw new Error(`Meko did not answer ${method} within 45 seconds.`);
+        if (again && tries < 2 && this.url !== LOCAL) { await sleep(this.wait * 2 ** tries); continue; } // the connection dropped
         throw new Error(this.url === LOCAL ? 'Cannot reach Meko on this computer. Run "meko start" first.' : `Cannot reach Meko at ${new URL(this.url).host}. Check your connection.`);
       }
       if (res.status !== 429 || tries === 3) break; // 429 means the call was not run, so it is safe to send again

@@ -16,6 +16,8 @@ Tells a coding agent whether a red CI check already failed the same way on anoth
 - A saved log part is offered only from an earlier failure and only when no cause is known. It comes from strangers: always return it with the line that says it is data. Losing one must never cost the record or the answer.
 - Notes on similar failures stay out of `check_failed_run` and `check_failure`: lookalikes misled agents in our tests.
 - Meko's list calls return the member's name and email. Copy only the fields listed in `FIELDS` (`src/ledger.js`).
+- People with separate keys: Meko's search and `memory_get_by_id` reach only your own memories, even for the owner, and a conversation belongs to whoever started it. Only the list shows an owner everyone's text, so on Meko Cloud each record is also on the last line of its text (`inText`). Test with `fakeMeko().as('mate')`.
+- An answer that cannot be saved is still given (`checkFailure`). Never let Meko's bookkeeping cost the answer.
 - Meko Cloud and Meko on a computer differ (metadata type, paging, unknown arguments). The comments in `src/ledger.js` say how. `test/ledger.test.js` has a fake Meko that copies this.
 - Free Meko Cloud has a lifetime limit on searches. Develop with `--local`.
 - Never commit `.env`. Never print the key.

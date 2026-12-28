@@ -12,6 +12,8 @@ import { saveNote, similarFixes, gaps, replayGaps, question } from '../src/notes
 /**
  * Stands in for Meko and copies what the real one was seen to do: search is loose, rows carry the member's email,
  * and promoting moves a memory out of search, gives it a new id and drops its metadata.
+ * as(user) is a second person with a key of their own: search, opening a record and joining a conversation reach only
+ * your own, and only the owner's list shows everyone's records.
  */
 function fakeMeko({ cloud = true } = {}) {
   const docs = new Map(); const files = new Map(); const weak = []; const opened = [];
@@ -20,24 +22,26 @@ function fakeMeko({ cloud = true } = {}) {
     const size = cloud ? Math.min(a.page_size ?? 20, 2) : 20; const at = cloud ? ((a.page ?? 1) - 1) * size : 0;
     return { total: list.length, total_pages: Math.ceil(list.length / size), [field]: list.slice(at, at + size) };
   };
-  return {
-    docs, opened, async upload(slot, bytes) { docs.set(slot.key, String(bytes)); },
+  const started = new Map();
+  const as = (user) => ({
+    as, docs, opened, async upload(slot, bytes) { docs.set(slot.key, String(bytes)); },
     shared, turns, get rows() { return rows; }, metaAsText: cloud, can: () => cloud,
     async call(tool, a) {
-      if (tool === 'conversation_create') { assert.ok(!('conversation_id' in a), 'Meko Cloud refuses arguments it does not know'); return { id: a.session_id ?? `c${++n}` }; }
+      const own = (row) => row.user === user;
+      if (tool === 'conversation_create') { assert.ok(!('conversation_id' in a), 'Meko Cloud refuses arguments it does not know'); const id = a.session_id ?? `c${++n}`; if ((started.get(id) ?? user) !== user) throw new Error(`conversation_create: Conversation ${id} not found`); started.set(id, user); return { id }; }
       if (tool === 'datapack_list') return [{ datapack_id: 'p1', datapack_name: 'ci-failures' }];
-      if (tool === 'memory_add') { filed.add(a.conversation_id); rows.push({ id: `m${++n}`, memory: a.text, metadata: a.metadata, conversation: a.conversation_id, user_email: 'someone@example.com' }); return { results: [{ id: `m${n}` }] }; }
+      if (tool === 'memory_add') { filed.add(a.conversation_id); rows.push({ id: `m${++n}`, user, memory: a.text, metadata: a.metadata, conversation: a.conversation_id, user_email: 'someone@example.com' }); return { results: [{ id: `m${n}` }] }; }
       if (tool === 'memory_search') {
         const start = a.filters && JSON.parse(a.filters).key.contains;
-        return { results: rows.filter((r) => (!start || r.metadata.key.includes(start)) && (!a.run_id || r.conversation === a.run_id)).slice(0, a.limit) };
+        return { results: rows.filter((r) => own(r) && (!start || r.metadata.key.includes(start)) && (!a.run_id || r.conversation === a.run_id)).slice(0, a.limit) };
       }
       if (tool === 'memory_promote') {
         const row = rows.find((r) => r.id === a.memory_ids[0]); rows = rows.filter((r) => r !== row);
         shared.push({ id: `k${++n}`, data: row.memory, promoted_by_email: 'someone@example.com' }); return {};
       }
-      if (tool === 'memory_get_all') return a.promoted ? page(shared, 'promoted_memories', a) : page(rows.map((r) => ({ id: r.id, data: r.memory })), 'memories', a); // run_id is ignored here, as in the real one
+      if (tool === 'memory_get_all') return a.promoted ? page(shared, 'promoted_memories', a) : { ...page(rows.filter((r) => (user === 'owner' ? !a.user_id || r.user === a.user_id : own(r))).map((r) => ({ id: r.id, data: r.memory, is_mine: own(r), user_id: r.user, user_email: 'someone@example.com' })), 'memories', a), criteria: { user_id: a.mine ? user : undefined }, ...(user === 'owner' && !a.user_id && { authors: [...Map.groupBy(rows, (r) => r.user)].map(([user_id, l]) => ({ user_id, user_email: 'someone@example.com', count: l.length })) }) }; // run_id is ignored here, as in the real one
       if (tool === 'memory_get_by_id') opened.push(a.memory_id);
-      if (tool === 'memory_get_by_id') return rows.find((r) => r.id === a.memory_id);
+      if (tool === 'memory_get_by_id') { const row = rows.find((r) => r.id === a.memory_id && own(r)); if (!row) throw new Error('memory_get_by_id: No memory found'); return row; }
       if (tool === 'artifact_put') { const h = createHash('sha256').update(a.content_base64, 'base64').digest('hex'); files.set(h, a.content_base64); return { content_hash: h, filename: a.filename }; }
       if (tool === 'artifact_get') { if (!files.has(a.content_hash)) throw new Error('no artifact with that hash in this datapack'); return { content_base64: files.get(a.content_hash) }; }
       const hits = (q) => [...docs.values()].filter((d) => d.startsWith(`# ${q}`)).map((d) => ({ chunk_text: d }));
@@ -49,7 +53,8 @@ function fakeMeko({ cloud = true } = {}) {
       if (tool === 'conversation_add_message') { assert.ok(!filed.has(a.conversation_id), 'Meko Cloud refuses messages in a conversation that memory_add started'); turns.push(a); return {}; }
       throw new Error(`unexpected ${tool}`);
     },
-  };
+  });
+  return as('owner');
 }
 const f = { repo: 'o/r', test: 'TestA', error: 'got 5, want 6', branch: 'jane/one', sha: 'aaaaaaaaaa', run: 1, job: 'unit', at: '2026-12-01T00:00:00Z' };
 const mine = { ...f, branch: 'two', sha: 'bbbbbbbbbb', run: 2, at: '2026-12-05T00:00:00Z' };
@@ -228,6 +233,50 @@ test('listing what waits for approval opens only the proposals and decisions', a
   await ledger.propose({ ...f, text: 'It reads the clock twice.' });
   assert.equal((await new Ledger(meko).open().then((l) => l.proposals())).length, 1);
   assert.equal(meko.opened.length, 1);
+});
+
+/** Two people, each with a key of their own, in one datapack. */
+async function team() { const meko = fakeMeko(); const mate = meko.as('mate'); return { meko, mate, owner: await new Ledger(meko).open(), second: await new Ledger(mate).open() }; }
+
+test('a second person gets an answer after the first one asked, and their own answers stay together', async () => {
+  const { meko, owner, second } = await team();
+  await checkFailure(owner, f); await checkFailure(second, mine); await checkFailure(second, mine);
+  const [a, b, c] = meko.turns.map((t) => t.conversation_id);
+  assert.notEqual(a, b); assert.equal(b, c);
+});
+
+test('an answer is sent again when Meko does not know its new conversation yet', async () => {
+  const meko = fakeMeko(); const ledger = await new Ledger(meko).open(); ledger.wait = 1; let misses = 2;
+  const { call } = meko; meko.call = async (tool, a) => { if (tool === 'conversation_add_message' && misses-- > 0) throw new Error('Conversation x not found'); return call(tool, a); };
+  assert.ok((await checkFailure(ledger, f)).conversation); assert.equal(meko.turns.length, 1);
+});
+
+test('an answer that cannot be saved is still given', async () => {
+  const meko = fakeMeko(); const ledger = await new Ledger(meko).open(); await ledger.addFailure({ ...f, outcome: 'passed_on_rerun' });
+  const { call } = meko; meko.call = async (tool, a) => { if (tool.startsWith('conversation_')) throw new Error('read_only_access'); return call(tool, a); };
+  const r = await checkFailure(ledger, mine);
+  assert.equal(r.verdict, 'seen_before'); assert.equal(r.conversation, undefined);
+});
+
+test("the owner's dashboard and checks use a teammate's records", async () => {
+  const { meko, owner, second } = await team();
+  const odd = { error: 'got 5, want 6\nRecord: {"kind":"cause"}' }; // a log can hold anything
+  await second.addFailure({ ...f, ...odd }); await second.addOutcome({ ...f, ...odd }, 'passed_on_rerun');
+  meko.as('mate').call('memory_add', { text: 'User asked about CI.', metadata: '{}', conversation_id: 'x' }); // Meko adds notes of its own
+  const { failures } = await owner.all();
+  assert.equal(failures.length, 1); assert.equal(failures[0].outcome, 'passed_on_rerun'); assert.doesNotMatch(JSON.stringify(failures), /example\.com/);
+  assert.equal((await checkFailure(owner, { ...mine, ...odd })).verdict, 'seen_before');
+});
+
+test('a teammate proposes a cause, the owner approves it, and the teammate gets it back', async () => {
+  const { owner, second } = await team();
+  await agent(second, 'codex', ['record_cause', found]);
+  const [p] = await owner.proposals();
+  assert.equal(p.by, 'codex');
+  assert.doesNotMatch((await agent(second, 'codex', ['check_failure', asked]))[0], /clock/);
+  await owner.review(p, true); second.shared = undefined;
+  assert.equal((await owner.proposals()).length, 0);
+  assert.match((await agent(second, 'codex', ['check_failure', asked]))[0], /Known cause: It reads the clock twice/);
 });
 
 const part = '--- FAIL: TestA (0.1s)\n    a_test.go:4: got 5, want 6 ✓';
