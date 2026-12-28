@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { Ledger, join } from '../src/ledger.js';
-import { explained } from '../src/github.js';
+import { explained, firstRerunOf } from '../src/github.js';
 import { checkFailure, remember, save } from '../src/check.js';
 import { mcp } from '../src/mcp.js';
 import { report } from '../src/report.js';
@@ -390,4 +390,18 @@ test('a failure that came back more than 100 times is found completely', async (
     const { failures } = await ledger.find(f);
     assert.equal(failures.length, 130); assert.ok(failures.some((r) => r.outcome === 'passed_on_rerun'));
   }
+});
+
+test('a rerun that failed first and passed later is saved with both facts, also for a record that knew only one', async () => {
+  const ledger = await new Ledger(fakeMeko()).open(); const read = async () => (await ledger.all()).failures.map((r) => [r.outcome, r.firstRerun]);
+  await ledger.addFailure(f); const red = { ...f, outcome: 'none', firstRerun: 'failed', firstRerunAt: '2026-12-01T02:00:00Z' };
+  assert.equal((await remember(ledger, [red])).proven, 1); assert.deepEqual(await read(), [['none', 'failed']]);
+  assert.equal((await remember(ledger, [{ ...red, outcome: 'passed_on_rerun', rerunAt: '2026-12-01T03:00:00Z' }])).proven, 1); assert.deepEqual(await read(), [['passed_on_rerun', 'failed']]);
+  assert.equal((await remember(ledger, [{ ...red, outcome: 'passed_on_rerun' }])).proven, 0);
+});
+
+test('the first rerun is the first time the job really ran again', () => {
+  const j = (started_at, conclusion, completed_at) => [{ name: 'unit', started_at, conclusion, completed_at }];
+  assert.deepEqual(firstRerunOf('unit', '1', [j('1', 'failure', '2'), j('3', 'failure', '4'), j('5', 'success', '6')]), { firstRerun: 'failed', firstRerunAt: '4' });
+  assert.deepEqual(firstRerunOf('unit', '1', [j('3', 'cancelled', '4')]), {});
 });

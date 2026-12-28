@@ -48,7 +48,7 @@ export function sameFailure(a, b) {
 export const VERDICTS = {
   seen_before: {
     title: 'Seen before on another branch',
-    advice: 'Rerun this commit once. If it goes red again, treat it as yours.',
+    advice: 'Rerun this commit once. If it is red again, that proves nothing either way: read the log.',
   },
   main_broken: {
     title: 'Main is failing the same way',
@@ -56,11 +56,11 @@ export const VERDICTS = {
   },
   seen_unproven: {
     title: 'Seen on other branches, never proven flaky',
-    advice: 'No rerun of the same commit has ever passed, so this could be a real break. Investigate it as yours.',
+    advice: 'No rerun of the same commit has ever passed, so this could be a real break. Read the log and your change before you rerun.',
   },
   failed_again: {
     title: 'Red again after a rerun',
-    advice: 'The rerun did not clear it. Treat it as yours.',
+    advice: 'Red again proves nothing either way. Do not keep rerunning: read the log and your change.',
   },
   no_record: {
     title: 'No earlier record',
@@ -79,14 +79,24 @@ const ON_MAIN = {
 // The same verdicts when no test failed, because the job could not reach an outside server (see connectionErrors in parse.js).
 export const isConnection = (test) => /^Connection to \S+$/.test(test);
 const ON_CONNECTION = {
-  main_broken: { title: 'Main cannot reach this server either', advice: 'The server is outside this repo. Wait until it answers, then rerun once. If it goes red again, treat it as yours.' },
+  main_broken: { title: 'Main cannot reach this server either', advice: 'The server is outside this repo. Wait until it answers, then rerun once. If it is red again, read the log.' },
   seen_unproven: { title: 'Seen on other branches, no rerun has passed yet', advice: 'Check that the address in your change is right. If you did not touch it, wait and rerun once.' },
 };
-// From "most likely yours" to "least likely yours". A run is only as excusable as its worst test.
+// From the answer that explains least to the one that explains most. A run is only as excusable as its worst test.
 const ORDER = ['failed_again', 'no_record', 'seen_unproven', 'main_broken', 'seen_before'];
 
 /** The memory as it was at one moment: later failures are gone, and a rerun that had not finished has no result yet. For replaying history. */
-export const asOf = (records, time) => records.filter((r) => r.at <= time).map((r) => (r.rerunAt > time ? { ...r, outcome: 'none' } : r));
+export const asOf = (records, time) => records.filter((r) => r.at <= time).map((r) => {
+  const noPass = r.rerunAt > time; const noFirst = r.firstRerun && (r.firstRerunAt ?? r.rerunAt) > time;
+  return noPass || noFirst ? { ...r, ...(noPass && { outcome: 'none' }), ...(noFirst && { firstRerun: undefined }) } : r;
+});
+
+/** How the first rerun of each job went, as far as it is known. A test that needs three tries looks the same as a safe one if only passes are counted. */
+export function firstReruns(records) {
+  const known = records.filter((r) => r.firstRerun);
+  return { of: known.length, passed: known.filter((r) => r.firstRerun === 'passed').length };
+}
+const firstText = ({ of, passed }) => (of > 1 ? ` Of ${of} jobs that were rerun, ${passed} passed the first time.` : of && !passed ? ' The first rerun was red again.' : '');
 
 /**
  * @param failure {repo,test,error,branch,sha,at,attempt}
@@ -100,9 +110,13 @@ export function decide(failure, records) {
   const onMain = !elsewhere.length && isMain(failure.branch);
   const earlier = onMain ? before : elsewhere;
   const outside = isConnection(failure.test); const what = outside ? 'this connection problem' : 'this test and this error'; const again = outside ? 'The same connection failed the same way' : 'The same test failed with the same error';
-  const done = (verdict, reason) => ({ verdict, reason, ...VERDICTS[verdict], ...(onMain && ON_MAIN[verdict]), ...(outside && ON_CONNECTION[verdict]), earlier, ignored: records.length - all.length });
+  const first = firstReruns(earlier);
+  const branches = new Set(earlier.map((r) => r.branch)).size;
+  const commits = new Set(earlier.map((r) => r.sha)).size;
+  const where = onMain ? `${commits} earlier ${commits === 1 ? 'commit' : 'commits'} on main` : `${branches} other ${branches === 1 ? 'branch' : 'branches'}`;
+  const done = (verdict, reason) => ({ verdict, reason, first, ...VERDICTS[verdict], ...(onMain && ON_MAIN[verdict]), ...(outside && ON_CONNECTION[verdict]), earlier, ignored: records.length - all.length });
 
-  if ((failure.attempt ?? 1) > 1) return done('failed_again', `This is attempt ${failure.attempt} on the same commit and the test still fails.`);
+  if ((failure.attempt ?? 1) > 1) return done('failed_again', `This is attempt ${failure.attempt} on the same commit and the test still fails.${earlier.length ? ` It also failed this way on ${where}.${firstText(first)}` : ''}`);
   if (!normalise(failure.error)) return done('no_record', 'The log has no error text for this test, so it cannot be matched exactly.');
   if (!earlier.length) return done('no_record', `No other branch${onMain ? ' and no earlier commit on main' : ''} has failed with ${what}.`);
 
@@ -111,17 +125,14 @@ export function decide(failure, records) {
   const recent = Date.parse(failure.at) - 7 * 864e5; // a break on main that is older than a week has most likely been fixed
   const mainSince = new Set(earlier.filter((r) => isMain(r.branch) && Date.parse(r.at) >= recent && r.outcome !== 'passed_on_rerun' && r.at > lastProof).map((r) => r.sha));
   if (mainSince.size >= 2 && onMain) {
-    const first = earlier.filter((r) => r.at > lastProof).reduce((a, r) => (Date.parse(a.at) - Date.parse(r.at) <= 7 * 864e5 ? r : a)); // back in time, until a week without this failure
-    const commits = new Set(earlier.filter((r) => r.at >= first.at).map((r) => r.sha)).size;
-    return done('main_broken', `${commits} earlier commits on main failed with ${what}. The first one on record is ${first.sha.slice(0, 7)}, on ${first.at.slice(0, 10)}. No later rerun has passed.`);
+    const start = earlier.filter((r) => r.at > lastProof).reduce((a, r) => (Date.parse(a.at) - Date.parse(r.at) <= 7 * 864e5 ? r : a)); // back in time, until a week without this failure
+    const since = new Set(earlier.filter((r) => r.at >= start.at).map((r) => r.sha)).size;
+    return done('main_broken', `${since} earlier commits on main failed with ${what}. The first one on record is ${start.sha.slice(0, 7)}, on ${start.at.slice(0, 10)}. No later rerun has passed.`);
   }
   if (mainSince.size >= 2) return done('main_broken', `${mainSince.size} commits on main failed with ${what} in the last 7 days, and no later rerun has passed.`);
 
-  const branches = new Set(earlier.map((r) => r.branch)).size;
-  const commits = new Set(earlier.map((r) => r.sha)).size;
-  const where = onMain ? `${commits} earlier ${commits === 1 ? 'commit' : 'commits'} on main` : `${branches} other ${branches === 1 ? 'branch' : 'branches'}`;
   if (proofs.length) {
-    return done('seen_before', `${again} on ${where}. ${proofs.length === 1 ? 'Once' : `${proofs.length} times`}, a rerun of the same commit passed.`);
+    return done('seen_before', `${again} on ${where}. ${proofs.length === 1 ? 'Once' : `${proofs.length} times`}, a rerun of the same commit passed.${firstText(first)}`);
   }
   return done('seen_unproven', `${again} on ${where}, but no rerun of the same commit has passed.`);
 }

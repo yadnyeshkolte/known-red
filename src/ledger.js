@@ -12,13 +12,13 @@
 // Meko ranks by likeness, so in a busy repo the lookalikes push the exact matches out. Searching one case avoids that.
 import { createHash } from 'node:crypto';
 import { keyOf, sameFailure, cleanBranch } from './match.js';
-import { OUTCOME_TEXT, recordText } from './report.js';
+import { outcomeText, recordText } from './report.js';
 
 const AGENT = 'known_red:ci';
 const FIELDS = {
-  failure: ['kind', 'rid', 'key', 'repo', 'test', 'error', 'branch', 'sha', 'run', 'job', 'at', 'outcome', 'rerunAt', 'log', 'by'],
+  failure: ['kind', 'rid', 'key', 'repo', 'test', 'error', 'branch', 'sha', 'run', 'job', 'at', 'outcome', 'rerunAt', 'firstRerun', 'firstRerunAt', 'log', 'by'],
   log: ['kind', 'rid', 'key', 'of', 'log', 'at', 'by'],
-  outcome: ['kind', 'rid', 'key', 'of', 'outcome', 'rerunAt', 'at', 'by'],
+  outcome: ['kind', 'rid', 'key', 'of', 'outcome', 'rerunAt', 'firstRerun', 'firstRerunAt', 'at', 'by'],
   proposal: ['kind', 'rid', 'key', 'repo', 'test', 'error', 'text', 'pr', 'at', 'by'],
   review: ['kind', 'rid', 'key', 'of', 'approved', 'at'],
   cause: ['kind', 'rid', 'key', 'repo', 'test', 'text', 'pr', 'at', 'merged', 'by'],
@@ -29,6 +29,9 @@ const readMeta = (m) => (typeof m === 'string' ? JSON.parse(m) : m ?? {});
 /** The record written on the last line of a memory's text. Everything above it can hold a stranger's words. */
 const inText = (m) => { try { const r = JSON.parse(m.data.match(/\nRecord: (\{[^\n]*\})\s*$/)[1]); return pick(r, FIELDS[r.kind]); } catch { return undefined; } };
 const pick = (o, names) => Object.fromEntries(names.filter((n) => o[n] !== undefined).map((n) => [n, o[n]]));
+/** Does a rerun tell us something that this record does not say yet? */
+export const isNews = (f, known) => (f.outcome ?? 'none') !== 'none' && f.outcome !== known.outcome || Boolean(f.firstRerun) && f.firstRerun !== known.firstRerun;
+
 export async function pool(items, size, fn) {
   const out = []; let next = 0;
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
@@ -89,8 +92,9 @@ export class Ledger {
 
   addOutcome(failure, outcome, at = new Date().toISOString()) {
     const r = toRecord(failure);
-    return this.write({ kind: 'outcome', rid: `${r.rid}#${outcome}`, key: r.key, of: r.rid, outcome, rerunAt: failure.rerunAt, at, by: this.by },
-      `Rerun result for CI failure ${r.key}. ${r.repo} test ${r.test}. ${OUTCOME_TEXT[outcome]}`);
+    const { rerunAt, firstRerun, firstRerunAt } = failure;
+    return this.write({ kind: 'outcome', rid: `${r.rid}#${outcome}${firstRerun ? `#first ${firstRerun}` : ''}`, key: r.key, of: r.rid, outcome, rerunAt, firstRerun, firstRerunAt, at, by: this.by },
+      `Rerun result for CI failure ${r.key}. ${r.repo} test ${r.test}. ${outcomeText({ outcome, firstRerun })}`);
   }
 
   /** Saves the failed part of the log as a file and returns its hash. Losing it must never cost the failure record or the answer. */
@@ -295,7 +299,7 @@ export class Ledger {
 /** Applies outcome and log records to their failures and drops repeats of the same record. */
 export function join(rows) {
   const by = (kind) => [...new Map(rows.filter((r) => r.kind === kind).map((r) => [r.rid, r])).values()];
-  const late = new Map(by('outcome').sort((a, b) => (a.at < b.at ? -1 : 1)).map((o) => [o.of, { outcome: o.outcome, rerunAt: o.rerunAt }]));
+  const late = new Map(by('outcome').sort((a, b) => (a.at < b.at ? -1 : 1)).map((o) => [o.of, pick(o, ['outcome', 'rerunAt', 'firstRerun', 'firstRerunAt'])]));
   const logs = new Map(by('log').map((l) => [l.of, l.log]));
   return {
     failures: by('failure').map((f) => pick({ ...f, ...late.get(f.rid), log: f.log ?? logs.get(f.rid) }, FIELDS.failure)),

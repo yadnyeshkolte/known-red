@@ -85,18 +85,26 @@ export async function readRun(repo, id, attempt) {
   return { run: r, ...(await failuresIn(repo, r, r.run_attempt)) };
 }
 
-/** What a rerun did to the failures of the first attempt. Empty when nobody has rerun it. */
+/** The first time a job really ran again. GitHub also lists jobs that did not run again, with their old times. attempts: the job lists of attempt 2, 3 and so on. */
+export function firstRerunOf(name, startedAt, attempts) {
+  const j = attempts.map((jobs) => jobs.find((x) => x.name === name)).find((x) => x && x.started_at !== startedAt && ['success', 'failure'].includes(x.conclusion));
+  return j ? { firstRerun: j.conclusion === 'success' ? 'passed' : 'failed', firstRerunAt: j.completed_at } : {};
+}
+
+/** What the reruns did to the failures of the first attempt. Empty when nobody has rerun it. */
 export async function readRerun(repo, id) {
   const r = await api(`repos/${repo}/actions/runs/${id}`);
   if (r.status !== 'completed') throw new Error('That run has not finished yet.');
   if (r.run_attempt < 2) return [];
   const [first, last] = await Promise.all([failuresIn(repo, r, 1), failuresIn(repo, r, r.run_attempt)]);
   if (first.trouble || last.trouble) throw first.trouble ?? last.trouble; // half a comparison would leave out reruns that failed again
-  return first.failures.flatMap((f) => {
+  const between = await pool(Array.from({ length: Math.min(r.run_attempt, 6) - 2 }, (_, i) => i + 2), 4, async (n) => (await allJobs((p) => api(`repos/${repo}/actions/runs/${r.id}/attempts/${n}/jobs?per_page=100&page=${p}`))).jobs);
+  return first.failures.flatMap((x) => {
+    const f = { ...x, ...firstRerunOf(x.job, x.at, [...between, last.jobs]) };
     const { conclusion: job, completed_at: rerunAt } = last.jobs.find((j) => j.name === f.job) ?? {};
     if (job === 'success') return [{ ...f, outcome: 'passed_on_rerun', rerunAt }];
-    if (last.failures.some((x) => x.job === f.job && x.test === f.test)) return [{ ...f, outcome: 'failed_again', rerunAt }];
-    return []; // cancelled, skipped or red for another reason: proves nothing
+    if (last.failures.some((y) => y.job === f.job && y.test === f.test)) return [{ ...f, outcome: 'failed_again', rerunAt }];
+    return f.firstRerun === 'failed' ? [{ ...f, outcome: 'none' }] : []; // cancelled, skipped or red for another reason: says nothing about this test, but the rerun of the job did not help
   });
 }
 

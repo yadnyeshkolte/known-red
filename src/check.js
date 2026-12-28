@@ -1,6 +1,6 @@
 import { decide, worst, cleanBranch, normalise, keyOf } from './match.js';
 import { readTarget, readRun, readRerun, recentRuns, startRerun, branchOf } from './github.js';
-import { pool, toRecord } from './ledger.js';
+import { isNews, pool, toRecord } from './ledger.js';
 
 const MOST = 25; // more failed tests than this in one run is a broken build, not a flake
 
@@ -44,9 +44,10 @@ export async function recordRerun(ledger, target, runId, github = { readRerun })
   const outcomes = (await github.readRerun(repo, id)).filter((f) => normalise(f.error));
   return pool(outcomes, 4, async (f) => {
     const known = (await ledger.find(f)).failures.find((r) => r.rid === toRecord(f).rid);
+    const news = !known || isNews(f, known);
     if (!known) await ledger.addFailure(f);
-    else if (known.outcome !== f.outcome) await ledger.addOutcome(f, f.outcome);
-    return { test: f.test, outcome: f.outcome, saved: known?.outcome !== f.outcome };
+    else if (news) await ledger.addOutcome(f, f.outcome);
+    return { test: f.test, outcome: f.outcome, saved: news };
   });
 }
 
@@ -79,10 +80,10 @@ export async function learn(ledger, repo, { days = 14, max = 60 } = {}) {
 
 /** Saves what is new: failures not seen yet, and rerun results for failures that were saved before their rerun. */
 export async function remember(ledger, failures) {
-  const have = new Map((await ledger.all()).failures.map((f) => [f.rid, f.outcome]));
+  const have = new Map((await ledger.all()).failures.map((f) => [f.rid, f]));
   const usable = failures.filter((f) => normalise(f.error));
   const fresh = usable.filter((f) => !have.has(toRecord(f).rid));
-  const proven = usable.filter((f) => { const r = toRecord(f); return have.has(r.rid) && r.outcome !== 'none' && r.outcome !== have.get(r.rid); });
+  const proven = usable.filter((f) => { const r = toRecord(f); return have.has(r.rid) && isNews(r, have.get(r.rid)); });
   await pool(fresh, 6, (f) => ledger.addFailure(f));
   await pool(proven, 6, (f) => ledger.addOutcome(f, f.outcome));
   return { added: fresh.length, proven: proven.length };

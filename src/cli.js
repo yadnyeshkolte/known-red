@@ -54,7 +54,7 @@ const commands = {
   async rerun() {
     const r = await recordRerun(await open(), target, extra);
     if (!r.length) console.log('No finished rerun with a clear result for this run.');
-    for (const x of r) console.log(`${x.outcome === 'passed_on_rerun' ? 'Passed on the rerun' : 'Red again'}: ${x.test}${x.saved ? '' : ' (already recorded)'}`);
+    for (const x of r) console.log(`${{ passed_on_rerun: 'Passed on the rerun', failed_again: 'Red again' }[x.outcome] ?? 'Red again, but not because of this test'}: ${x.test}${x.saved ? '' : ' (already recorded)'}`);
   },
   async follow() {
     const text = summary(await follow(await open(), target, { rerun: opt.rerun }));

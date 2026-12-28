@@ -79,7 +79,9 @@ test('on main, an old break that ended is not counted as the start of this one',
   assert.match(d.reason, /^2 earlier commits .* newbrea, on 2026-12-05/);
 });
 
-test('red again after a rerun is yours, whatever the history says', () => {
+test('red again after a rerun is never excused, and never blamed either', () => {
+  const d = decide({ ...now, attempt: 2 }, [rec({ outcome: 'passed_on_rerun', firstRerun: 'failed' })]);
+  assert.match(d.advice, /proves nothing either way.*read the log/); assert.match(d.reason, /attempt 2 .*1 other branch\. The first rerun was red again/);
   assert.equal(verdict([rec({ outcome: 'passed_on_rerun' })], { ...now, attempt: 2 }), 'failed_again');
 });
 
@@ -121,4 +123,18 @@ test('the memory as it was: no later failure, and no rerun result before that re
   assert.deepEqual(asOf([r], '2026-12-01T09:00:00Z'), []);
   assert.equal(asOf([r], '2026-12-01T11:00:00Z')[0].outcome, 'none'); assert.equal(asOf([r], '2026-12-01T12:00:00Z')[0].outcome, 'passed_on_rerun');
   const { rerunAt, ...old } = r; assert.equal(asOf([old], '2026-12-01T11:00:00Z')[0].outcome, 'passed_on_rerun'); // saved before the time was kept
+});
+
+test('the answer says how often the first rerun passed, not only that one did', () => {
+  const at = (i, firstRerun, outcome = 'passed_on_rerun') => rec({ branch: `b${i}`, sha: `s${i}`, outcome, ...(firstRerun && { firstRerun }) });
+  const d = decide(now, [at(1, 'passed'), at(2, 'failed'), at(3, 'failed', 'none'), at(4)]);
+  assert.equal(d.verdict, 'seen_before'); assert.deepEqual(d.first, { of: 3, passed: 1 }); assert.match(d.reason, /3 times, a rerun of the same commit passed\. Of 3 jobs that were rerun, 1 passed the first time\./);
+  assert.match(d.advice, /red again, that proves nothing either way: read the log/);
+  assert.doesNotMatch(decide(now, [at(1, 'passed')]).reason, /first/);
+});
+
+test('the memory as it was: a red first rerun is known before the later pass', () => {
+  const r = { at: '2026-12-01T10:00:00Z', outcome: 'passed_on_rerun', firstRerun: 'failed', firstRerunAt: '2026-12-01T11:00:00Z', rerunAt: '2026-12-01T12:00:00Z' };
+  const seen = (h) => asOf([r], `2026-12-01T${h}:30:00Z`).map((x) => [x.outcome, x.firstRerun])[0];
+  assert.deepEqual([seen(10), seen(11), seen(12)], [['none', undefined], ['none', 'failed'], ['passed_on_rerun', 'failed']]);
 });
