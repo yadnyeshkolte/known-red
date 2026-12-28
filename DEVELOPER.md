@@ -77,7 +77,7 @@ You get one of these answers:
 | Seen before | It failed the same way elsewhere, and a rerun with no code change passed. Rerun once. |
 | Main is failing the same way | The main branch is already broken. Check main before you change your code. |
 | Seen on other branches, never proven flaky | It may be real. Look into it. |
-| Red again after a rerun | Treat it as yours. |
+| Red again after a rerun | That proves nothing either way. Read the log and your change. |
 | No earlier record | Nothing matches. This is the most common answer in a project with few failures. |
 
 **No failed run to try?** Pick one from a busy public project, such as [vitejs/vite](https://github.com/vitejs/vite/actions/workflows/ci.yml?query=is%3Afailure). Use `vitejs/vite` in step 3 too.

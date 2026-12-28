@@ -96,7 +96,7 @@ export function firstReruns(records) {
   const known = records.filter((r) => r.firstRerun);
   return { of: known.length, passed: known.filter((r) => r.firstRerun === 'passed').length };
 }
-const firstText = ({ of, passed }) => (of > 1 ? ` Of ${of} jobs that were rerun, ${passed} passed the first time.` : of && !passed ? ' The first rerun was red again.' : '');
+const firstText = ({ of, passed }) => (of > 1 && of === passed ? ` All ${of} jobs that were rerun passed the first time.` : of > 1 ? ` Of ${of} jobs that were rerun, ${passed} passed the first time.` : of && !passed ? ' The first rerun was red again.' : '');
 
 /**
  * @param failure {repo,test,error,branch,sha,at,attempt}

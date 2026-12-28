@@ -33,35 +33,38 @@ const shape = (verdict) => {
 };
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const full = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const num = new Intl.NumberFormat('en-GB');
+const plural = (n, one, many = `${one}s`) => `${num.format(n)} ${n === 1 ? one : many}`;
+const percent = (a, b) => `${Math.round((a / b) * 100)}%`;
 const runLink = (f) => (/^[\w.-]+\/[\w.-]+$/.test(f.repo) && /^[1-9]\d*$/.test(f.run) ? `https://github.com/${f.repo}/actions/runs/${f.run}` : null);
 const safeLink = (u) => (/^https:\/\/github\.com\//.test(u ?? '') ? u : null);
-const RERUN = { passed_on_rerun: 'A rerun of the same commit passed', failed_again: 'A rerun failed again', none: 'No rerun recorded' };
-const FIELD = { seen_before: 'Seen before', main_broken: 'Main is broken too', seen_unproven: 'Seen, but not proven', failed_again: 'Red again', no_record: 'No earlier record' };
+const rerunOf = (r) => ({ passed_on_rerun: r.firstRerun === 'failed' ? 'Red again, then a later rerun passed' : 'A rerun of the same commit passed', failed_again: 'A rerun failed again' }[r.outcome] ?? (r.firstRerun === 'failed' ? 'The rerun was red again' : 'No rerun recorded'));
+const keyFor = (f) => f.key ??= keyOf(f); // records from Meko bring their key, a pasted failure does not
+const FIELD = { seen_before: 'Seen before', main_broken: 'Main is broken', seen_unproven: 'Not proven flaky', failed_again: 'Red again', no_record: 'No earlier record' };
 const SHORT = { seen_before: 'Seen before', main_broken: 'Main is broken', seen_unproven: 'Not proven flaky', failed_again: 'Red again', no_record: 'No earlier record' };
 
 let data; let items = []; let byId = new Map(); let byKey = new Map();
 let same = new Map(); // key: every row item of that exact failure, whatever the filters say
 let twins = new Map(); // repo and test: the different errors it failed with
-const state = { repo: '', verdict: '', open: new Set(), last: null };
+const state = { repo: '', answer: '', q: '', rows: 100, open: new Set(), last: null };
 
 function prepare() {
   const seen = new Map();
   // One line per test and commit: the same failure in five jobs of one run is one question.
   for (const f of [...data.failures].sort((a, b) => (a.at < b.at ? 1 : -1))) {
-    const id = `${keyOf(f)}-${f.sha.slice(0, 8)}`;
+    const id = `${keyFor(f)}-${f.sha.slice(0, 8)}`;
     const old = seen.get(id);
     if (old) { old.records.push(f); if (f.outcome === 'passed_on_rerun') old.f = f; } else seen.set(id, { id, f, records: [f] });
   }
-  byKey = Map.groupBy(data.failures, keyOf);
-  items = [...seen.values()].map((x) => ({ ...x, d: decide(x.f, asOf(byKey.get(keyOf(x.f)), x.f.at)) }));
+  byKey = Map.groupBy(data.failures, keyFor);
+  items = [...seen.values()].map((x) => ({ ...x, d: decide(x.f, asOf(byKey.get(keyFor(x.f)), x.f.at)) }));
   byId = new Map(items.map((x) => [x.id, x]));
-  same = Map.groupBy(items, (x) => keyOf(x.f));
-  twins = new Map([...Map.groupBy(items, (x) => `${x.f.repo} ${x.f.test}`)].map(([name, list]) => [name, [...new Map(list.map((x) => [keyOf(x.f), errorOf(x.f)])).values()]]));
+  same = Map.groupBy(items, (x) => keyFor(x.f));
+  twins = new Map([...Map.groupBy(items, (x) => `${x.f.repo} ${x.f.test}`)].map(([name, list]) => [name, [...new Map(list.map((x) => [keyFor(x.f), errorOf(x.f)])).values()]]));
 }
 
 const causeOf = (f) => data.causes.find((c) => sameKey(c, f));
-const sameKey = (c, f) => c.key === keyOf(f);
+const sameKey = (c, f) => c.key === keyFor(f);
 const passes = (d) => d.earlier.filter((r) => r.outcome === 'passed_on_rerun').length;
 const branches = (rows) => new Set(rows.map((r) => r.branch)).size;
 const sign = (verdict, before) => h('span', { class: 'sign', 'data-verdict': verdict }, shape(verdict), h('span', { class: 'word' }, before, SHORT[verdict]));
@@ -69,8 +72,11 @@ const runOf = (f, text) => h('a', { href: runLink(f), target: '_blank', rel: 'no
 
 /** The failure on the first page: a short name, then the most passing reruns, then the most branches. */
 function example() {
-  return items.filter((x) => x.d.verdict === 'seen_before' && x.f.test.length <= 40 && x.d.earlier[0].branch !== x.f.branch) // the story needs two branches
-    .sort((a, b) => passes(b.d) - passes(a.d) || branches(b.d.earlier) - branches(a.d.earlier))[0];
+  const fit = items.filter((x) => x.d.verdict === 'seen_before' && x.f.test.length <= 40 && x.d.earlier[0].branch !== x.f.branch); // the story needs two branches
+  // Best is one where the proof took a week or more to arrive: there you can see the answer change. Then the one that hit the most branches.
+  const wait = (x) => { const own = byKey.get(keyFor(x.f)); const proof = own.filter((r) => r.outcome === 'passed_on_rerun').map((r) => Date.parse(r.rerunAt)); return Math.min(...proof) - Math.min(...own.map((r) => Date.parse(r.at))); };
+  const slow = fit.filter((x) => wait(x) >= 7 * 864e5);
+  return (slow.length ? slow : fit).sort((a, b) => branches(b.d.earlier) - branches(a.d.earlier) || passes(b.d) - passes(a.d))[0];
 }
 
 /** The agent's text for this failure, made by the same report() that the command line and the agent tools use. */
@@ -86,7 +92,7 @@ function branchMap(f, d, level = 'h3') {
   const end = Date.parse(f.at); const span = Math.max(end - start, 1);
   const mark = (r, mine) => {
     const passed = r.outcome === 'passed_on_rerun';
-    const label = `${mine ? 'This failure' : r.branch}\n${full.format(new Date(r.at))} UTC\n${r.job}\n${RERUN[r.outcome] ?? RERUN.none}`;
+    const label = `${mine ? 'This failure' : r.branch}\n${full.format(new Date(r.at))} UTC\n${r.job}\n${rerunOf(r)}`;
     return h('a', {
       class: `mark${passed ? ' pair' : ''}`, href: runLink(r), target: '_blank', rel: 'noreferrer', 'aria-label': `${label.replaceAll('\n', ', ')}${runLink(r) ? '. Open the run on GitHub' : ''}`,
       'data-tip': label, style: { left: `${d.earlier.length ? ((Date.parse(r.at) - start) / span) * 100 : 50}%` },
@@ -105,7 +111,7 @@ function branchMap(f, d, level = 'h3') {
       lanes.size > shown.length && h('p', { class: 'quiet' }, `${plural(lanes.size - shown.length, 'more branch', 'more branches')} in the table below.`)),
     d.earlier.length > 0 && h('details', {}, h('summary', {}, 'Show as a table'), h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Branch', 'Failed at (UTC)', 'Job', 'Rerun', 'Run'].map((t) => h('th', { scope: 'col' }, t)))),
-      h('tbody', {}, d.earlier.map((r) => h('tr', {}, h('td', {}, r.branch), h('td', {}, full.format(new Date(r.at))), h('td', {}, r.job), h('td', {}, RERUN[r.outcome] ?? RERUN.none), h('td', {}, h('a', { href: runLink(r), target: '_blank', rel: 'noreferrer' }, 'Open')))))))));
+      h('tbody', {}, d.earlier.map((r) => h('tr', {}, h('td', {}, r.branch), h('td', {}, full.format(new Date(r.at))), h('td', {}, r.job), h('td', {}, rerunOf(r)), h('td', {}, h('a', { href: runLink(r), target: '_blank', rel: 'noreferrer' }, 'Open')))))))));
 }
 
 function answerBox(d, level = 'h2') {
@@ -126,7 +132,7 @@ function detail(x) {
   const jobs = new Set(records.map((r) => r.job)); const runs = new Set(records.map((r) => r.run));
   const later = { passed_on_rerun: 'Afterwards, a rerun of this commit passed. That is now proof for the next branch.', failed_again: 'Afterwards, a rerun of this commit failed again.' }[f.outcome];
   return h('section', { class: 'detail', id: 'detail', tabindex: '-1' },
-    h('a', { class: 'back', href: '#/failures' }, 'Back to all failures'),
+    h('a', { class: 'back', href: listLink() }, 'Back to all failures'),
     h('div', { class: 'what' }, h('h1', {}, f.test), h('p', {}, `${f.repo}, branch ${f.branch}, `, runOf(f, `run on ${day.format(new Date(f.at))}`), jobs.size > 1 && `, in ${jobs.size} jobs`, runs.size > 1 && `, in ${runs.size} runs`),
       records.length > 1 && h('details', {}, h('summary', {}, 'Show every job that failed'), h('ul', { class: 'jobs' }, records.map((r) => h('li', {}, runOf(r, r.job), `, ${full.format(new Date(r.at))} UTC`))))),
     answerBox(d),
@@ -161,61 +167,71 @@ function group(key, list, current) {
   const every = same.get(key); const part = list.length < every.length; // a filter on the answer can leave only some of them
   if (every.length === 1) return h('li', {}, row(list[0], current));
   const mixed = new Set(list.map((x) => x.d.verdict)).size > 1;
-  const box = h('details', { open: state.open.has(key), ontoggle: () => (box.open ? state.open.add(key) : state.open.delete(key)) },
+  const box = h('details', { open: state.open.has(key), ontoggle: () => { if (box.open) { state.open.add(key); fill(); } else state.open.delete(key); } },
     h('summary', { class: list.includes(current) && 'here' }, nameOf(list[0].f),
       h('span', { class: 'meta' }, sign(list[0].d.verdict, mixed && !part && 'Latest: '), h('span', {}, `${list[0].f.repo.split('/')[1]}, ${day.format(new Date(list[0].f.at))}`)),
       h('span', { class: 'times' }, part ? `${list.length} of ${every.length} times got this answer` : `${every.length} times on ${plural(branches(every.map((x) => x.f)), 'branch', 'branches')}`)),
-    h('ul', {}, list.map((x) => h('li', {}, h('a', { href: `#/f/${x.id}`, 'aria-current': x === current && 'true' }, h('span', { class: 'branch' }, x.f.branch), h('span', { class: 'meta' }, sign(x.d.verdict), h('span', {}, day.format(new Date(x.f.at)))))))));
+    h('ul'));
+  // Filled when it is opened: a failure can have come back 150 times.
+  const fill = () => { const ul = box.lastChild; if (!ul.children.length) ul.append(...list.map((x) => h('li', {}, h('a', { href: `#/f/${x.id}`, 'aria-current': x === current && 'true' }, h('span', { class: 'branch' }, x.f.branch), h('span', { class: 'meta' }, sign(x.d.verdict), h('span', {}, day.format(new Date(x.f.at)))))))); };
+  if (box.open) fill();
   return h('li', {}, box);
 }
 
 function failures(id) {
-  const repos = [...new Set(items.map((x) => x.f.repo))].sort();
-  const pick = (label, key, options) => h('label', {}, label, h('select', { 'data-filter': key, onchange: (e) => { state[key] = e.target.value; draw(); box.querySelector(`[data-filter=${key}]`).focus(); } },
-    options.map(([v, t]) => h('option', { value: v, selected: state[key] === v }, t))));
+  const repos = [...new Set(items.map((x) => x.f.repo))].sort(); const current = id ? byId.get(id) : null;
+  if (current) state.open.add(keyFor(current.f));
+  const count = h('p', { class: 'count', role: 'status' }); const rows = h('ul', { class: 'rows' });
+  const change = (key) => (e) => { state[key] = e.target.value; state.rows = 100; rows.scrollTop = 0; draw(); if (!id) history.replaceState(null, '', listLink()); };
+  const pick = (label, key, options) => h('label', {}, label, h('select', { onchange: change(key) }, options.map(([v, t]) => h('option', { value: v, selected: state[key] === v }, t))));
   const box = h('div', { class: `split${id ? ' open' : ''}` });
   const draw = () => {
-    const list = items.filter((x) => (!state.repo || x.f.repo === state.repo) && (!state.verdict || x.d.verdict === state.verdict));
-    const groups = Map.groupBy(list, (x) => keyOf(x.f));
-    const current = id ? byId.get(id) : matchMedia('(min-width: 761px)').matches ? list[0] : null;
-    if (id && current) state.open.add(keyOf(current.f));
-    const old = box.querySelector('.rows')?.scrollTop;
-    const rows = h('ul', { class: 'rows' }, [...groups].map(([key, found]) => group(key, found, current)));
-    const count = !items.length ? 'This memory is empty.' : !list.length ? 'No failure fits both filters. Set one back to All.'
-      : `${plural(list.length, 'failure')}, newest first${groups.size < list.length ? `. The same failure is one row, so ${plural(groups.size, 'row')}.` : ''}`;
-    box.replaceChildren(h('section', { class: 'list', 'aria-label': 'Failures' },
-      h('div', { class: 'filters' }, pick('Repository', 'repo', [['', 'All'], ...repos.map((r) => [r, r])]), pick('Answer', 'verdict', [['', 'All'], ...Object.keys(VERDICTS).filter((v) => items.some((x) => x.d.verdict === v)).map((v) => [v, SHORT[v]])])),
-      h('p', { class: 'count', role: 'status' }, count), rows), detail(current));
-    if (old !== undefined) rows.scrollTop = old;
+    const q = state.q.trim().toLowerCase();
+    const list = items.filter((x) => (!state.repo || x.f.repo === state.repo) && (!state.answer || x.d.verdict === state.answer) && (!q || `${x.f.test}\n${x.f.error}\n${x.f.branch}`.toLowerCase().includes(q)));
+    const groups = [...Map.groupBy(list, (x) => keyFor(x.f))]; const now = current ?? (matchMedia('(min-width: 761px)').matches ? list[0] : null);
+    const at = groups.findIndex(([key]) => now && key === keyFor(now.f)); const shown = Math.max(state.rows, at + 20);
+    rows.replaceChildren(...groups.slice(0, shown).map(([key, found]) => group(key, found, now)));
+    if (groups.length > shown) rows.append(h('li', { class: 'further' }, h('button', { type: 'button', class: 'second', onclick: () => { state.rows = shown + 200; draw(); } }, `Show more of the ${num.format(groups.length)} rows`)));
+    count.textContent = !items.length ? 'This memory is empty.' : !list.length ? 'Nothing fits. Clear the search or set a filter back to All.'
+      : `${plural(list.length, 'failure')}, newest first${groups.length < list.length ? `. The same failure is one row, so ${plural(groups.length, 'row')}.` : ''}`;
+    if (!id) box.lastChild.replaceWith(detail(now));
   };
+  box.append(h('section', { class: 'list', 'aria-label': 'Failures' },
+    h('div', { class: 'filters' }, h('label', { class: 'search' }, 'Search', h('input', { type: 'search', value: state.q, placeholder: 'Test, error or branch', autocomplete: 'off', spellcheck: 'false', oninput: change('q') })),
+      pick('Repository', 'repo', [['', 'All'], ...repos.map((r) => [r, r])]), pick('Answer', 'answer', [['', 'All'], ...Object.keys(VERDICTS).filter((v) => items.some((x) => x.d.verdict === v)).map((v) => [v, SHORT[v]])])),
+    count, rows), detail(current));
   draw();
   return box;
 }
+/** The filters live in the address, so Back and a shared link show the same list. */
+const listLink = () => { const p = new URLSearchParams(['q', 'repo', 'answer'].filter((k) => state[k]).map((k) => [k, state[k]])); return `#/failures${p.size ? `?${p}` : ''}`; };
 
 /* ---- first page ---- */
 /** One failure, branch by branch: what the memory could answer at that moment, and what the rerun then did. */
-function history({ f, d }) {
-  const all = byKey.get(keyOf(f)); const line = [...d.earlier, f].sort((a, b) => (a.at < b.at ? -1 : 1));
+function story({ f, d }) {
+  const all = byKey.get(keyFor(f)); const line = [...d.earlier, f].sort((a, b) => (a.at < b.at ? -1 : 1));
   if (line.length < 2) return null;
   const told = line.map((r) => decide(r, asOf(all, r.at)).verdict); const since = told.indexOf('seen_before');
-  const DID = { passed_on_rerun: ['green', 'Passed on a rerun'], failed_again: ['red', 'Failed again'], none: [null, 'No rerun recorded'] };
+  const did = (r) => (r.outcome === 'passed_on_rerun' ? ['green', r.firstRerun === 'failed' ? 'Red again, then passed' : 'Passed on a rerun'] : r.outcome === 'failed_again' || r.firstRerun === 'failed' ? ['red', 'Red again'] : [null, 'No rerun recorded']);
+  const few = since > 0 ? Math.min(line.length, Math.max(5, since + 3)) : Math.min(line.length, 6); const rest = line.length - few;
   return h('section', { class: 'history', 'aria-labelledby': 'history' }, h('div', { class: 'wide' },
-    h('div', { class: 'aside' }, h('h2', { id: 'history' }, `One failure, ${plural(branches(line), 'branch', 'branches')}`),
+    h('div', { class: 'aside' }, h('h2', { id: 'history' }, `${plural(branches(line), 'branch', 'branches')} hit the same failure`),
       h('p', {}, h('a', { class: 'test', href: `#/f/${items.find((x) => x.f === f)?.id}` }, f.test)),
-      h('p', {}, 'Each branch hit the same test with the same error.', told[0] === 'no_record' && ' The first had nothing to go on.', since > 0 && told.slice(since).every((v) => v === 'seen_before') && ' Once a rerun had passed, every later branch could be told.'),
+      h('p', {}, told[0] === 'no_record' && 'The first one had nothing to go on.', since > 0 && told.slice(since).every((v) => v === 'seen_before') && ' Once a rerun had passed, every later branch could be told.'),
       h('p', { class: 'quiet' }, 'Imported from the project’s GitHub history. The answers are what Known Red gives for that moment, not something an agent was told at the time.',
         f.repo === 'yugabyte/meko' && ' The tested project is Meko’s own code. Meko is also where Known Red keeps its memory.')),
     h('div', { class: 'scroll' }, h('table', { class: 'line' }, h('thead', {}, h('tr', {}, ['Failed on', 'Branch', 'Answer at that moment', 'Then'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, line.map((r, i) => {
-        const verdict = told[i]; const [mark, did] = DID[r.outcome] ?? DID.none;
-        return h('tr', { 'data-verdict': verdict }, h('td', {}, day.format(new Date(r.at))), h('th', { scope: 'row' }, runOf(r, r.branch)),
-          h('td', { class: 'said' }, h('span', { class: 'sign' }, shape(verdict), h('span', { class: 'word' }, SHORT[verdict]))), h('td', { class: 'did' }, h('span', {}, mark && h('i', { class: mark }), did)));
-      }))))));
+        const verdict = told[i]; const [mark, then] = did(r);
+        return h('tr', { 'data-verdict': verdict, hidden: i >= few }, h('td', {}, day.format(new Date(r.at))), h('th', { scope: 'row' }, runOf(r, r.branch)),
+          h('td', { class: 'said' }, h('span', { class: 'sign' }, shape(verdict), h('span', { class: 'word' }, SHORT[verdict]))), h('td', { class: 'did' }, h('span', {}, mark && h('i', { class: mark }), then)));
+      }))),
+      rest > 0 && h('button', { type: 'button', class: 'second all', onclick: (e) => { const body = e.target.parentNode.querySelector('tbody'); const next = body.children[few]; for (const tr of body.children) tr.hidden = false; e.target.remove(); next.querySelector('a')?.focus(); } }, `Show the other ${rest}`))));
 }
 
 /** What is in Meko for this one failure. The text is the memory itself, made by the code that saves it. */
 function kept({ f }) {
-  const all = byKey.get(keyOf(f)); const n = all.length; const proofs = all.filter((r) => r.outcome === 'passed_on_rerun').length; const logs = all.filter((r) => r.log).length; const cause = causeOf(f);
+  const all = byKey.get(keyFor(f)); const n = all.length; const proofs = all.filter((r) => r.outcome === 'passed_on_rerun').length; const logs = all.filter((r) => r.log).length; const cause = causeOf(f);
   const newest = all.reduce((a, b) => (a.at > b.at ? a : b));
   return h('section', { class: 'kept', 'aria-labelledby': 'kept' }, h('div', { class: 'wide' },
     h('div', { class: 'aside' }, h('h2', { id: 'kept' }, 'What Meko keeps'), h('p', {}, 'One case for this failure. Every branch and every agent adds to it and asks it, so nobody starts from zero.')),
@@ -226,23 +242,40 @@ function kept({ f }) {
       cause && h('div', {}, h('dt', {}, '1 known cause'), h('dd', {}, cause.text)))));
 }
 
+/** What the December test had to reach, and what it reached. Used on the first page and on the result page. */
+function marksOf({ marks, fresh }) { // met: true, false, or undefined when there was too little to decide
+  const { seen_before: seen, no_record: none } = fresh.answers; const real = data.test.filter((t) => t.truth === 'real'); const wrong = real.filter((t) => t.verdict === 'seen_before').length;
+  const share = (a, b) => Math.round((a / b) * 100); const gap = share(seen.first, seen.rerun) - share(none.first, none.rerun);
+  const track = (value, need) => h('div', { class: 'track-line', 'aria-hidden': 'true' }, h('i', { style: { width: `${value}%` } }), need !== undefined && h('b', { style: { left: `${need}%` } }));
+  const line = (met, title, value, small, bar) => h('li', { 'data-met': String(met) }, h('p', { class: 'mark-title' }, title), h('p', { class: 'mark-value' }, h('strong', {}, value), h('span', {}, small)), bar, h('p', { class: 'mark-met' }, met === undefined ? 'Too few to tell' : met ? 'Reached' : 'Missed'));
+  return h('ul', { class: 'marks' },
+    line(share(seen.first, seen.rerun) >= marks.first && gap >= marks.better, 'Told “Seen before”, and the first rerun passed', percent(seen.first, seen.rerun), `${seen.first} of ${seen.rerun} jobs. Needed: ${marks.first}%, and ${marks.better} points more than “No earlier record”, which had ${percent(none.first, none.rerun)}.`, track(share(seen.first, seen.rerun), marks.first)),
+    line(share(fresh.coverage.known, fresh.coverage.of) >= marks.coverage, 'Went red, then green, and Known Red already knew it', percent(fresh.coverage.known, fresh.coverage.of), `${fresh.coverage.known} of ${fresh.coverage.of} jobs. Needed: ${marks.coverage}%.`, track(share(fresh.coverage.known, fresh.coverage.of), marks.coverage)),
+    line(wrong === 0, 'Real failures wrongly called “Seen before”', `${wrong} of ${real.length}`, 'Checked by hand. Needed: none.'),
+    line(undefined, 'An outside server did not answer, and a rerun passed', `${fresh.connection.ever} of ${fresh.connection.rerun}`, `Needed: ${marks.connection}%. Four jobs are too few to say.`));
+}
+
 function home() {
-  const promise = h('header', { class: 'wide opening' }, h('h1', {}, 'A check went red. Did you break it?'),
-    h('p', {}, 'Known Red is a shared memory of failed checks, kept in Meko. A coding agent asks it before it changes any code. Drag the line to ask on another day.'));
   const x = example();
+  const promise = (play) => h('header', { class: 'wide opening' }, h('h1', {}, 'A check went red. Did you break it?'),
+    h('div', {}, h('p', {}, 'Known Red is a shared memory of failed checks, kept in Meko. A coding agent asks it before it changes any code.'), play && h('p', { class: 'actions' }, play, h('span', {}, 'or drag the line'))));
   const more = h('p', { class: 'actions' }, items.length > 0 && h('a', { class: 'button', href: '#/failures' }, `See all ${plural(items.length, 'failure')}`), h('a', { class: 'button plain', href: '#/try' }, 'Check a failure'));
   if (!x) {
-    return h('div', { class: 'home' }, h('div', { class: 'wide' }, promise, h('p', { class: 'lead' }, items.length ? 'No failure in this memory has a passing rerun on another branch yet, so there is no example to show here.'
+    return h('div', { class: 'home' }, promise(), h('div', { class: 'wide' }, h('p', { class: 'lead' }, items.length ? 'No failure in this memory has a passing rerun on another branch yet, so there is no example to show here.'
       : 'This memory is empty. Fill it from a project’s recent history: node src/cli.js learn owner/repo'), more));
   }
-  const { f, d } = x;
-  return h('div', { class: 'home' }, promise, wall({ h, shape, items, byKey, first: x, end: data.taken, words: FIELD }), h('div', { class: 'wide' }, more),
-    history(x), kept(x),
+  const { f } = x; const { play, wall: view } = wall({ h, shape, items, byKey, first: x, end: data.taken, words: FIELD });
+  return h('div', { class: 'home' }, promise(play), view,
+    story(x), kept(x),
     h('section', { class: 'told', 'aria-labelledby': 'told' }, h('div', { class: 'wide' },
       h('div', { class: 'aside' }, h('h2', { id: 'told' }, 'What the agent reads'),
         h('p', {}, 'Claude Code or Codex asks through one tool call. It gets this text back before it changes any code.'),
         causeOf(f)?.pr && h('p', {}, 'It also names the known cause and the pull request that fixes it. ', h('a', { href: causeOf(f).pr }, 'Read the fix on GitHub'), causeOf(f).merged > f.at ? `, merged ${day.format(new Date(causeOf(f).merged))}, after this failure.` : '.')),
-      h('pre', {}, agentText(x)))));
+      h('pre', {}, agentText(x)))),
+    data.december && h('section', { class: 'honest', 'aria-labelledby': 'honest' }, h('div', { class: 'wide' },
+      h('div', { class: 'aside' }, h('h2', { id: 'honest' }, 'Does it work? Not as well as we hoped'), h('p', {}, `We set four marks, then replayed ${num.format(data.december.fresh.jobs)} red jobs from December. It missed two.`), h('p', {}, h('a', { href: '#/proof' }, 'See the whole result'))),
+      marksOf(data.december))),
+    h('div', { class: 'wide last' }, more));
 }
 
 /* ---- check a failure ---- */
@@ -323,11 +356,19 @@ function proof() {
     return h('div', {}, h('h2', {}, title), h('div', { class: 'bar', role: 'img', 'aria-label': parts.map(([v, c]) => `${SHORT[v]}: ${c}`).join(', ') }, parts.map(([v, c]) => h('i', { 'data-verdict': v, style: { flex: c }, 'data-tip': `${SHORT[v]}: ${c} of ${list.length}` }, shape(v)))),
       h('div', { class: 'parts' }, parts.map(([v, c]) => h('span', { class: 'sign', 'data-verdict': v }, shape(v), `${SHORT[v]}: ${c}`))));
   };
-  const wrong = n(real, 'seen_before');
-  const limits = h('h2', { tabindex: '-1' }, 'What this does not show');
-  return h('div', { class: 'page' }, h('h1', {}, `${wrong} of ${real.length} real failures excused, ${n(flaky, 'seen_before')} of ${flaky.length} flaky ones recognised`),
-    h('p', { class: 'lead' }, 'This replays real CI failures from four public projects in time order. Each one could only see failures that started before it.'),
-    h('p', {}, h('button', { class: 'link', type: 'button', onclick: () => { limits.focus({ preventScroll: true }); limits.scrollIntoView({ block: 'start' }); } }, 'Read what this does not show')),
+  const wrong = n(real, 'seen_before'); const { december: dec, blind } = data; const seen = dec?.fresh.answers.seen_before; const none = dec?.fresh.answers.no_record;
+  const limits = h('h2', { tabindex: '-1' }, 'What these tests do not show');
+  return h('div', { class: 'page' }, h('h1', {}, 'Known Red missed two of its four marks'),
+    dec && [h('p', { class: 'lead' }, `We replayed every red job of four public projects in December, in time order. ${num.format(dec.fresh.jobs)} of them we had never looked at, and those count here. The marks were written down before any of those logs was read.`),
+      marksOf(dec),
+      h('section', { class: 'block' }, h('h2', {}, 'What that taught us'),
+        h('p', {}, `“Seen before” finds the failures that come back most, and those also fail their reruns more often. Of the ${seen.rerun - seen.first} jobs that were red again, ${seen.ever - seen.first} still passed later on the same commit. Known Red used to say “red again means it is yours”. That was wrong. Now it says that it proves nothing, and it shows how often the first rerun passed.`),
+        h('p', {}, `Nearly every job that people rerun passes in the end: ${seen.ever} of ${seen.rerun} with “Seen before”, ${none.ever} of ${none.rerun} with “No earlier record”. People rerun what already looks flaky to them, so this test can hardly tell the two answers apart.`))],
+    blind && h('section', { class: 'block' }, h('h2', {}, 'A test that is still running'),
+      h('p', {}, `A job on GitHub answers new red checks of these projects before anybody reruns them, and saves each answer in public. So far: ${plural(blind.answers, 'answer')} since ${day.format(new Date(blind.since))}, ${blind.scored ? `${plural(blind.scored, 'job')} rerun` : 'and none of those jobs has been rerun yet, so there is no score'}. The result comes on 10 January, whatever it is. `, h('a', { href: 'https://github.com/yadnyeshkolte/known-red/blob/main/docs/LIVE.md', target: '_blank', rel: 'noreferrer' }, 'Read the rules'))),
+    h('section', { class: 'block' }, h('h2', {}, `An earlier, smaller test: ${n(flaky, 'seen_before')} of ${flaky.length} flaky failures recognised, ${wrong} of ${real.length} real ones excused`),
+      h('p', {}, 'These failures were picked and checked by hand. Each one could only see failures that started before it.')),
+    h('p', {}, h('button', { class: 'link', type: 'button', onclick: () => { limits.focus({ preventScroll: true }); limits.scrollIntoView({ block: 'start' }); } }, 'Read what these tests do not show')),
     h('section', { class: 'block bars' }, bar(`${flaky.length} flaky failures: GitHub shows the same commit red, then green on a rerun`, flaky), bar(`${real.length} real failures: fixed by changing the code or the test`, real)),
     h('section', { class: 'block' }, h('h2', {}, 'Does it save an agent work? With a useful record, yes. Without one, it adds work.'),
       h('p', { class: 'quiet' }, 'Codex (gpt-6.3-astra) chose the next step for 38 of these failures, once from scratch and once with Known Red. A useful record means a rerun that passed, or main broken the same way.'),
@@ -336,9 +377,11 @@ function proof() {
           [`${r.good[0]} to ${r.good[1]}`, `${r.steps[0]} to ${r.steps[1]}`, more(r.tokens), more(r.time)].map((t) => h('td', { class: 'n' }, t))))))),
       h('p', { class: 'quiet' }, 'In each pair, the first number is from scratch and the second is with Known Red. Most tokens were cached, which makes them cheaper: without the cached part it is ', `${more(data.agents[0].uncached)} with a useful record and ${more(data.agents[1].uncached)} without. One model, one run per case, and only the decision was timed. The test ran before log parts were saved.`)),
     h('section', { class: 'block' }, limits, h('ul', { class: 'limits' },
-      h('li', {}, 'The flaky cases were chosen because the same test had failed on another branch before. Many flaky failures have no earlier record, and Known Red cannot help with those.'),
+      dec && h('li', {}, `December: ${num.format(dec.fresh.answers['not readable'].jobs)} of ${num.format(dec.fresh.jobs)} red jobs had a log without a failed test that Known Red can read, such as a build or lint error. It says nothing about those.`),
+      dec && h('li', {}, 'December: only jobs that somebody chose to rerun can be scored.'),
+      h('li', {}, 'The smaller test: the flaky cases were chosen because the same test had failed on another branch before. Many flaky failures have no earlier record, and Known Red cannot help with those.'),
       h('li', {}, `${real.length} real failures is a small number. They were labelled by reading each fix, with no second reviewer. Only ${real.length - n(real, 'no_record')} had failed the same way on another branch before, so the risky case is barely tested.`),
-      h('li', {}, 'This is not a blind test. The log reader was corrected while looking at these same failures, which moved the result from 15 to 16.'),
+      h('li', {}, 'The smaller test was not blind. The log reader was corrected while looking at these same failures, which moved the result from 15 to 16.'),
       h('li', {}, 'The replay treats a rerun result as known from the moment its run started. In real use it is known a little later.'),
       h('li', {}, 'Matching is exact on purpose. An earlier, looser version recognised more flaky failures but also excused a real one, so it was dropped.'))));
 }
@@ -347,7 +390,8 @@ function proof() {
 const TITLES = { home: 'Known Red', failures: 'Failures, Known Red', try: 'Check a failure, Known Red', proof: 'Does it work? Known Red' };
 let shown;
 function route() {
-  const [, page = '', id] = location.hash.split('/');
+  const [path, query] = location.hash.split('?'); const [, page = '', id] = path.split('/');
+  if (page === 'failures') { const p = new URLSearchParams(query); for (const k of ['q', 'repo', 'answer']) state[k] = p.get(k) ?? ''; }
   const name = { try: 'try', proof: 'proof', failures: 'failures', f: 'failures' }[page] ?? 'home';
   const pick = page === 'f' && id ? id : undefined;
   for (const a of document.querySelectorAll('[data-page]')) {

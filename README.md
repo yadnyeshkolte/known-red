@@ -26,10 +26,10 @@ The failure in the picture is real, and it is from Meko's own project. On 24 Nov
 
 | Answer | When | What the agent is told |
 |---|---|---|
-| **Seen before** | Same repo, same test, same error on another branch (or on main before this commit), and a rerun of that same commit passed | Rerun once. If it goes red again, it is yours. |
+| **Seen before** | Same repo, same test, same error on another branch (or on main before this commit), and a rerun of that same commit passed | Rerun once. If it is red again, that proves nothing either way: read the log. It also says how often the first rerun passed. |
 | **Main is broken** | Two commits on main failed the same way in the last 7 days, and no rerun has passed since | Check main before you change your code. If you are on main: look at the first failing commit, which it names. |
-| **Not proven flaky** | It failed the same way elsewhere, but no rerun ever passed | It could be real. Investigate it as yours. |
-| **Red again** | This commit was already rerun | It is yours. |
+| **Not proven flaky** | It failed the same way elsewhere, but no rerun ever passed | It could be real. Read the log and your change before you rerun. |
+| **Red again** | This commit was already rerun | Red again proves nothing either way. Stop rerunning, and read the log and your change. |
 | **No earlier record** | Nothing matches exactly | That proves nothing either way. Judge it from the log and your change. |
 
 It never says "ignore this". If no failed test can be found in a red job, the whole run counts as yours. The one exception is a job that runs nothing itself and only repeats that another job failed, such as Meko's "CI gate". If any job was cancelled or timed out, even that one counts as yours.
@@ -121,7 +121,18 @@ The loop that makes it better over time: one agent is told "rerun once", the rer
 
 ## Does it work?
 
-It helps when it has a record, and costs extra when it has none. Three tests, all on real public CI failures:
+**It missed two of the four marks we set for it.** They were written down before we replayed the red jobs of four public projects from December, in time order. 2,651 of those jobs we had never looked at:
+
+| Mark | Needed | Result |
+|---|---|---|
+| Told "Seen before", and the first rerun passed | 85%, and 10 points more than "No earlier record" | **Missed:** 75% (100 of 134). "No earlier record" had 86% |
+| Went red, then green, and Known Red already knew it | 45% | **Missed:** 42% (128 of 305) |
+| Real failures wrongly called "Seen before" | 0 | **Reached:** 0 of 12 |
+| An outside server did not answer, and a rerun passed | 90% | Too few to tell: 4 of 4 |
+
+This changed the advice. Known Red used to say "red again means it is yours". But of the 34 "Seen before" jobs that were red again, 25 still passed later on the same commit. A second test is [answering new failures before anybody reruns them](docs/LIVE.md).
+
+Earlier and smaller tests, all on real public CI failures. It helps when it has a record, and costs extra when it has none:
 
 | Test | Result |
 |---|---|
@@ -131,7 +142,7 @@ It helps when it has a record, and costs extra when it has none. Three tests, al
 
 So it pays off where the same failures keep coming back. In our data, 27 of the 50 jobs that GitHub proves flaky had no earlier record. The samples are small.
 
-[Every table, rule and weakness](docs/RESULTS.md). You can print the first two yourself, without a key: `npm run eval` and `node eval/codex.js`.
+[Every table, rule and weakness](docs/RESULTS.md). You can run them yourself, without a key: `node eval/december.js`, `npm run eval` and `node eval/codex.js`.
 
 ## Limits
 
@@ -151,6 +162,6 @@ So it pays off where the same failures keep coming back. In our data, 27 of the 
 - `src/check.js`, `src/github.js`: check a run, record a rerun, learn from a repo.
 - `src/report.js`: the text an agent receives. The dashboard shows this same text.
 - `src/cli.js`, `src/mcp.js`, `src/server.js`, `web/`: the three ways to use it.
-- `data/`: public failure records from [yugabyte/meko](https://github.com/yugabyte/meko), [vitejs/vite](https://github.com/vitejs/vite), [prometheus/prometheus](https://github.com/prometheus/prometheus) and [containerd/containerd](https://github.com/containerd/containerd). `eval/`: the 39 cases and the replay.
+- `data/`: public failure records from [yugabyte/meko](https://github.com/yugabyte/meko), [vitejs/vite](https://github.com/vitejs/vite), [prometheus/prometheus](https://github.com/prometheus/prometheus) and [containerd/containerd](https://github.com/containerd/containerd). `eval/`: the December replay, the 39 cases and the live test.
 
 MIT licence. The font is [Archivo](https://github.com/Omnibus-Type/Archivo), under the SIL Open Font License (`web/fonts/OFL.txt`).

@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { checkRun } from './check.js';
 import { replay } from '../eval/run.js';
 import { sums } from '../eval/codex.js';
+import { december } from '../eval/december.js';
+import { idOf } from '../eval/live.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const LIB = new Set(['match.js', 'parse.js', 'report.js']); // the rules and the agent's text, shared with the browser
@@ -14,11 +16,21 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" };
 const json = async (p) => JSON.parse(await readFile(join(ROOT, p), 'utf8'));
 
+/** How far the live test is (docs/LIVE.md). Its answers are on a branch of the public repo. Without a connection the page leaves this out. */
+export async function blindTest(get = fetch) {
+  const lines = async (name) => { const r = await get(`https://raw.githubusercontent.com/yadnyeshkolte/known-red/live/${name}`, { signal: AbortSignal.timeout(10_000) }); if (r.status === 404) return []; if (!r.ok) throw new Error(); return (await r.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l)); };
+  try {
+    const [answers, results] = await Promise.all(['answers.jsonl', 'results.jsonl'].map(lines));
+    return answers.length ? { answers: answers.length, since: answers[0].saved, scored: new Set(results.filter((r) => !r.late).map(idOf)).size } : null;
+  } catch { return null; }
+}
+
 export async function snapshot(ledger, live) {
-  const { failures, causes } = await ledger.all();
+  const [all, blind] = await Promise.all([ledger.all(), /Meko/.test(ledger.engine) ? blindTest() : null]); const { causes } = all;
+  const failures = all.failures.map(({ kind, rid, ...f }) => f); // the page needs neither, and there are thousands
   const agents = sums(await json('eval/codex.json'));
   const test = replay(await json('data/failures.json'), await json('eval/cases.json')).map(({ truth, verdict }) => ({ truth, verdict }));
-  return { live, engine: ledger.engine, taken: new Date().toISOString(), failures, causes, test, agents };
+  return { live, engine: ledger.engine, taken: new Date().toISOString(), failures, causes, test, agents, december: december(), blind };
 }
 
 export async function build(ledger) {

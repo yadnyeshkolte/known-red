@@ -1,8 +1,39 @@
 # Test results
 
-Everything we measured, including the two tests that missed the rule we set for them. The short version is in the [README](../README.md#does-it-work).
+Everything we measured, including the three tests that missed the rules we set for them. The short version is in the [README](../README.md#does-it-work).
 
-## Replaying real failures
+## December: two of four marks missed
+
+We wrote down four marks and froze the rules. Then we replayed every red job of four public projects (yugabyte/meko, vitejs/vite, prometheus/prometheus, containerd/containerd) in time order. November filled the memory and December was the question. An answer could only see what had finished before that job finished.
+
+Runs that we had already looked at while building are counted apart, so the first column is the one that counts. You can print this table without a key: `node eval/december.js`.
+
+| Mark | Needed | 2,651 jobs we had never looked at | All 2,993 jobs |
+|---|---|---|---|
+| Told "Seen before", and the first rerun passed | 85% | **Missed:** 75% (100 of 134) | 75% (117 of 156) |
+| The same for "No earlier record", for comparison | 10 points lower | **Missed:** 86% (64 of 74), so 11 points higher | 89% (78 of 88) |
+| Went red, then green, and Known Red already knew it | 45% | **Missed:** 42% (128 of 305) | 42% (150 of 357) |
+| Real failures wrongly called "Seen before" | 0 | **Reached:** 0 of 12 | the same 12 |
+| An outside server did not answer, and a rerun passed | 90% | Too few to tell: 4 of 4 | the same 4 |
+
+The first two rows are one mark. No rule was changed afterwards to pass.
+
+**What we learned after the result.** These are explanations, not a new score.
+
+- Of the 34 "Seen before" jobs that were red again, 25 passed later on the same commit. So "red again means it is yours", which Known Red used to say, was wrong. It now says that red again proves nothing, and it shows how often the first rerun passed.
+- "Seen before" finds the failures that come back most, and those also fail their reruns more often. One containerd test passed 22 of its 39 first reruns.
+- Nearly every job that people rerun passes in the end: 125 of 134 with "Seen before" and 72 of 74 with "No earlier record". People rerun what already looks flaky to them, so this test can hardly tell the two answers apart.
+- 9 "Seen before" jobs never passed. 8 of them had failed the same way on 4 to 25 other branches, and one on a single other branch. We found no sign of a real break that was excused.
+
+**What this does not show.**
+
+- 974 of the 2,651 jobs had a log without a failed test that Known Red can read, such as a build or lint error.
+- Only jobs that somebody chose to rerun can be scored: 134 of the 421 with "Seen before".
+- The 12 real failures are the same 12 as in the smaller test below.
+- The 9 server failures that nobody reran were read by hand. All were real problems outside the project.
+- `eval/december.js` gives one of the 2,651 jobs a different answer than the first run did (421 "Seen before" instead of 422). The first run also remembered jobs with more than 25 failed tests, which Known Red never saves. No mark changes.
+
+## A smaller replay, checked by hand
 
 `npm run eval` replays real failures in time order. Each one only sees failures that started before it.
 
