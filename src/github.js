@@ -41,7 +41,7 @@ export async function allJobs(page) {
 }
 
 let escapes = ['--allow-escape-sequences']; // newer gh versions need this for logs, older ones do not know it
-const api = (path, raw) => steady(() => ask(path, raw));
+export const api = (path, raw) => steady(() => ask(path, raw));
 async function ask(path, raw = false) {
   try {
     const { stdout } = await run('gh', ['api', ...(raw ? escapes : []), path], { maxBuffer: 200e6, timeout: raw ? 180_000 : 60_000 });
