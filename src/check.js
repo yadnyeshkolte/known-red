@@ -1,5 +1,5 @@
 import { decide, worst, cleanBranch, normalise, keyOf } from './match.js';
-import { readTarget, readRun, readRerun, recentRuns } from './github.js';
+import { readTarget, readRun, readRerun, recentRuns, startRerun, branchOf } from './github.js';
 import { pool, toRecord } from './ledger.js';
 
 const MOST = 25; // more failed tests than this in one run is a broken build, not a flake
@@ -15,9 +15,9 @@ export async function checkFailure(ledger, { excerpt, ...failure }, { trace = tr
 }
 
 /** Checks a whole GitHub run, then records its failures for the next agent. */
-export async function checkRun(ledger, target, runId, opts) {
+export async function checkRun(ledger, target, runId, opts, github = { readRun }) {
   const { repo, id, attempt } = readTarget(target, runId);
-  const { run, jobs, failures, status } = await readRun(repo, id, attempt);
+  const { run, jobs, failures, status } = await github.readRun(repo, id, attempt);
   const red = jobs.filter((j) => j.conclusion === 'failure').map((j) => j.name);
   // The same failure in five jobs is one question, so it costs one search.
   const distinct = [...Map.groupBy(failures, (f) => keyOf(f) ?? `${f.test} without error text`).values()];
@@ -25,7 +25,7 @@ export async function checkRun(ledger, target, runId, opts) {
   const known = new Map(results.flatMap((r) => r.known).map((r) => [r.rid, r]));
   const unsaved = await save(ledger, failures, known);
   const unread = red.filter((name) => !failures.some((f) => f.job === name) && !status.includes(name)); // a status job only repeats that another job failed
-  return { repo, id, attempt: run.run_attempt, url: run.html_url, branch: cleanBranch(run.head_branch), red, unread, status, unsaved, results, notChecked: Math.max(0, distinct.length - MOST), answer: unread.length || distinct.length > MOST ? null : worst(results) };
+  return { repo, id, attempt: run.run_attempt, url: run.html_url, branch: cleanBranch(branchOf(repo, run)), red, unread, status, unsaved, results, notChecked: Math.max(0, distinct.length - MOST), answer: unread.length || distinct.length > MOST ? null : worst(results) };
 }
 
 /** Records the failures of a run and returns how many could not be saved. The agent is waiting for its answer, so this never throws. */
@@ -39,15 +39,28 @@ export async function save(ledger, failures, known) {
 }
 
 /** After a rerun: writes down whether it passed, so the next agent has proof instead of a guess. */
-export async function recordRerun(ledger, target, runId) {
+export async function recordRerun(ledger, target, runId, github = { readRerun }) {
   const { repo, id } = readTarget(target, runId);
-  const outcomes = (await readRerun(repo, id)).filter((f) => normalise(f.error));
+  const outcomes = (await github.readRerun(repo, id)).filter((f) => normalise(f.error));
   return pool(outcomes, 4, async (f) => {
     const known = (await ledger.find(f)).failures.find((r) => r.rid === toRecord(f).rid);
     if (!known) await ledger.addFailure(f);
     else if (known.outcome !== f.outcome) await ledger.addOutcome(f, f.outcome);
     return { test: f.test, outcome: f.outcome, saved: known?.outcome !== f.outcome };
   });
+}
+
+/**
+ * What the GitHub Action does each time a run finishes. A first attempt that failed is checked and saved. A later attempt is the proof, so its result is saved.
+ * With `rerun`, "Seen before" is acted on: the failed jobs are run once more. Only for a first attempt, so it can never go round in circles.
+ */
+export async function follow(ledger, target, { rerun = false, github = { readRun, readRerun, startRerun } } = {}) {
+  const { repo, id, attempt = 1 } = readTarget(target); const link = `https://github.com/${repo}/actions/runs/${id}`;
+  const outcomes = attempt > 1 ? await recordRerun(ledger, link, undefined, github) : [];
+  const checked = await checkRun(ledger, `${link}/attempts/${attempt}`, undefined, undefined, github);
+  const started = rerun && attempt === 1 && checked.answer?.verdict === 'seen_before';
+  if (started) await github.startRerun(repo, id);
+  return { ...checked, outcomes, started };
 }
 
 /** Learns from a repo's recent history. */

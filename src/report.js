@@ -17,3 +17,17 @@ export function report(r) {
   out.push('', r.red.length ? `What to do: ${r.answer ? r.answer.advice : 'Not every failure could be checked. Treat this run as yours.'}` : green);
   return out.join('\n');
 }
+
+/** The same answer for the summary page of a GitHub Actions run. It holds text from logs, so it stays inside a code block that the text cannot close. */
+export function summary(r) {
+  const passed = r.outcomes.filter((o) => o.outcome === 'passed_on_rerun').length; const again = r.outcomes.length - passed;
+  const lines = [`## Known Red: ${r.red.length ? (r.answer ? r.answer.title : 'Treat this run as yours') : passed ? 'The rerun passed' : 'Nothing failed'}`];
+  if (passed) lines.push(`${passed} failed test${passed > 1 ? 's' : ''} passed on a rerun of the same commit. That is now proof for the next branch.`);
+  if (again) lines.push(`${again} test${again > 1 ? 's' : ''} failed again on the same commit.`);
+  if (r.started) lines.push('It ran the failed jobs once more. If they go red again, the failure is yours.');
+  if (r.red.length) {
+    const text = report(r); const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((m) => m.length + 1)));
+    lines.push(`${fence}text\n${text}\n${fence}`);
+  }
+  return `${lines.join('\n\n')}\n`;
+}

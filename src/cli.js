@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { keyOf } from './match.js';
 import { settings, Meko } from './meko.js';
 import { Ledger, pool, toRecord } from './ledger.js';
-import { checkRun, recordRerun, learn } from './check.js';
-import { report } from './report.js';
+import { checkRun, recordRerun, learn, follow } from './check.js';
+import { report, summary } from './report.js';
 import { saveNote, replayGaps, gaps } from './notes.js';
 
 const HELP = `known-red: was this CI failure already red somewhere else?
 
   known-red check <run link>            check a failed GitHub Actions run and save the reasoning
   known-red rerun <run link>            after a rerun, record whether it passed
+  known-red follow <run link>           what the GitHub Action runs: check a failed run, or save what its rerun did
+                                        (--rerun also runs the failed jobs once more after "Seen before")
   known-red learn <owner/repo>          read a repo's recent failures (--days 14, --max 60)
   known-red review                      approve or reject the causes that agents have found
   known-red log <id>                    print the saved log part of an earlier failure
@@ -29,7 +31,7 @@ const HELP = `known-red: was this CI failure already red somewhere else?
 const { values: opt, positionals: [command, target, extra] } = parseArgs({
   allowPositionals: true,
   options: {
-    local: { type: 'boolean', default: false }, pack: { type: 'string', default: 'ci-failures' }, help: { type: 'boolean', short: 'h' },
+    local: { type: 'boolean', default: false }, pack: { type: 'string', default: 'ci-failures' }, help: { type: 'boolean', short: 'h' }, rerun: { type: 'boolean', default: false },
     port: { type: 'string', default: '4310' }, days: { type: 'string', default: '14' }, max: { type: 'string', default: '60' },
   },
 });
@@ -53,6 +55,11 @@ const commands = {
     const r = await recordRerun(await open(), target, extra);
     if (!r.length) console.log('No finished rerun with a clear result for this run.');
     for (const x of r) console.log(`${x.outcome === 'passed_on_rerun' ? 'Passed on the rerun' : 'Red again'}: ${x.test}${x.saved ? '' : ' (already recorded)'}`);
+  },
+  async follow() {
+    const text = summary(await follow(await open(), target, { rerun: opt.rerun }));
+    console.log(text.split('\n').map(plain).join('\n'));
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
   },
   async log() { console.log((await (await open()).readLog(target)).split('\n').map(plain).join('\n')); },
   async learn() {
@@ -105,7 +112,7 @@ const commands = {
   async mcp() { const { mcp } = await import('./mcp.js'); await mcp(open, report); },
 };
 
-const needsTarget = new Set(['check', 'rerun', 'learn', 'cause', 'import', 'log']);
+const needsTarget = new Set(['check', 'rerun', 'follow', 'learn', 'cause', 'import', 'log']);
 if (opt.help || !command) console.log(HELP);
 else if (!Object.hasOwn(commands, command) || (needsTarget.has(command) && !target)) { say(HELP); process.exitCode = 2; }
 else await commands[command]().catch((e) => { say(e.message); process.exitCode = 1; });

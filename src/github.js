@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { parseLog, logParts, isStatusJob } from './parse.js';
+import { isMain } from './match.js';
 import { pool } from './ledger.js';
 
 const run = promisify(execFile);
@@ -60,6 +61,9 @@ export function explained(gates, jobs, total = jobs.length) {
   return gates.filter((g) => red.some((j) => j.completed_at <= g.started_at)).map((g) => g.name);
 }
 
+/** A pull request can come from a fork whose branch is called main too. That is somebody's change, not the project's main. */
+export const branchOf = (repo, r) => (isMain(r.head_branch) && (r.head_repository?.full_name ?? repo).toLowerCase() !== repo.toLowerCase() ? `${r.head_branch} of a fork` : r.head_branch);
+
 export async function failuresIn(repo, r, attempt) {
   const { jobs, total } = await allJobs((p) => api(`repos/${repo}/actions/runs/${r.id}/attempts/${attempt}/jobs?per_page=100&page=${p}`));
   const lost = []; const gates = []; let trouble; // lost: jobs without a log, for any reason. trouble: the first reason other than "deleted"
@@ -69,7 +73,7 @@ export async function failuresIn(repo, r, attempt) {
     const failed = parseLog(log);
     if (!failed.length && isStatusJob(log)) gates.push(j);
     const parts = failed.length <= MOST ? logParts(log, failed.map((t) => t.test)) : new Map();
-    return failed.map((t) => ({ ...t, excerpt: parts.get(t.test), repo, branch: r.head_branch, sha: r.head_sha, run: r.id, job: j.name, at: j.started_at, attempt }));
+    return failed.map((t) => ({ ...t, excerpt: parts.get(t.test), repo, branch: branchOf(repo, r), sha: r.head_sha, run: r.id, job: j.name, at: j.started_at, attempt }));
   });
   return { jobs, lost, trouble, status: explained(gates, jobs, total), failures: lists.flat() };
 }
@@ -94,6 +98,12 @@ export async function readRerun(repo, id) {
     if (last.failures.some((x) => x.job === f.job && x.test === f.test)) return [{ ...f, outcome: 'failed_again' }];
     return []; // cancelled, skipped or red for another reason: proves nothing
   });
+}
+
+/** Runs the failed jobs of a run again. GitHub refuses this without write access to Actions. */
+export async function startRerun(repo, id) {
+  await run('gh', ['api', '--method', 'POST', `repos/${repo}/actions/runs/${id}/rerun-failed-jobs`], { timeout: 60_000 })
+    .catch((e) => { throw new Error(`GitHub did not start the rerun: ${(e.stderr || e.message).trim().split('\n')[0]}`); });
 }
 
 /** Recent runs worth learning from: failed ones, and green ones that needed a rerun. */

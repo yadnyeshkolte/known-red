@@ -68,6 +68,31 @@ node src/cli.js rerun <link to the same run> # after a rerun, save what happened
 node src/cli.js review                       # approve or reject the causes that agents found
 ```
 
+### Let it record by itself
+
+One file in your repo makes every failed run and every rerun part of the memory, with nobody typing a command. Add your Meko key as a secret called `MEKO_API_KEY`, then save this as `.github/workflows/known-red.yml` on your main branch:
+
+```yaml
+name: Known Red
+on:
+  workflow_run:
+    workflows: [Tests]      # the names of the workflows to watch
+    types: [completed]      # GitHub also sends this after a rerun
+permissions:
+  actions: read             # "write" if you turn on rerun
+jobs:
+  remember:
+    if: github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.run_attempt > 1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: yadnyeshkolte/known-red@main
+        with:
+          meko-api-key: ${{ secrets.MEKO_API_KEY }}
+          # rerun: true     # after "Seen before", run the failed jobs once more by itself
+```
+
+The answer is on the summary page of that run. It reads the finished run's logs and never runs its code, so it is safe for pull requests from forks. With `rerun: true` it starts at most one rerun for a run, and only when there is proof.
+
 ### Connect a coding agent
 
 ```sh
@@ -112,7 +137,7 @@ So it pays off where the same failures keep coming back. In our data, 27 of the 
 
 ## Limits
 
-- It reads logs from GitHub Actions for Go, Vitest, Jest, Node's own test runner, pytest and Python's unittest. A failed build without a failed test has to be read by hand.
+- It reads logs from GitHub Actions for Go, Ginkgo, Vitest, Jest, Node's own test runner, pytest and Python's unittest. A failed build without a failed test has to be read by hand.
 - An earlier failure on your own feature branch is never used as evidence, because it may be your own break.
 - "Same error" means the same first 24 words after removing numbers, file paths and line references. So "got 5, want 6" and "got 7, want 8" count as the same error.
 - What a team shares depends on the role in Meko. We tested this with two Meko Cloud accounts, each with its own key. Approved causes reach everyone. The owner and people with the Maintainer role also get the failures that everyone else saved. A person with the Member role gets the causes and their own failures only. So invite teammates as Maintainers. Agents that share one key share everything.

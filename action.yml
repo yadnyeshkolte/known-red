@@ -1,0 +1,30 @@
+name: Known Red
+description: Remembers every failed check and what its rerun did, and says whether a red check is yours or was already red somewhere else.
+branding: { icon: alert-octagon, color: red }
+inputs:
+  meko-api-key:
+    description: Your Meko API key. Store it as a secret.
+    required: true
+  rerun:
+    description: Set to true to run the failed jobs once more by itself after "Seen before". Needs "actions: write".
+    default: 'false'
+  pack:
+    description: Name of the Meko datapack that holds the memory.
+    default: ci-failures
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      # The run that just finished is only read, never checked out: it can come from a stranger's pull request.
+      run: |
+        args=(follow "$RUN_LINK/attempts/$RUN_ATTEMPT" --pack "$PACK")
+        if [ "$RERUN" = true ]; then args+=(--rerun); fi
+        node "$ACTION_FOLDER/src/cli.js" "${args[@]}"
+      env:
+        ACTION_FOLDER: ${{ github.action_path }}
+        RUN_LINK: ${{ github.event.workflow_run.html_url }}
+        RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        PACK: ${{ inputs.pack }}
+        RERUN: ${{ inputs.rerun }}
+        MEKO_API_KEY: ${{ inputs.meko-api-key }}
+        GH_TOKEN: ${{ github.token }}

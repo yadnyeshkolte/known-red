@@ -317,7 +317,7 @@ function tryPage() {
       : h('p', { class: 'lead' }, 'Paste a failed log. It is checked in your browser against the saved history and is not sent anywhere.'),
     h('section', { class: 'block' }, data.live && h('h3', {}, 'Or paste a log'),
       h('form', { class: 'form', onsubmit: checkLog }, h('div', { class: 'pairs' }, h('div', { class: 'field' }, h('label', {}, 'Repository', repo)), h('div', { class: 'field' }, h('label', {}, 'Your branch', branch))),
-        h('div', { class: 'field' }, h('label', {}, 'Failed log (Go, Vitest, Jest or pytest)', log)),
+        h('div', { class: 'field' }, h('label', {}, 'Failed log (Go, Ginkgo, Vitest, Jest, Node, pytest or unittest)', log)),
         h('div', { class: 'actions' }, real, own))), trouble, out);
 }
 

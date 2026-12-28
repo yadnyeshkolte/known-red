@@ -27,7 +27,7 @@ If you have no time for Part 2, stop here and [send your feedback](#send-your-fe
 **This works if your project**
 
 - runs its tests on **GitHub Actions**, and
-- uses Go, Vitest, Jest, Node's own test runner, pytest or Python's unittest.
+- uses Go, Ginkgo, Vitest, Jest, Node's own test runner, pytest or Python's unittest.
 
 **Your computer** needs Linux, or a Mac with Apple Silicon and macOS 14 or newer. Meko does not run on Windows.
 
