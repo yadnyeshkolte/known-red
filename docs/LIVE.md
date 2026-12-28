@@ -12,4 +12,4 @@ These rules were written on 28 December 2026, before the first answer.
 - **What it cannot show:** only jobs that the maintainers chose to rerun can be scored, and they mostly rerun what they already think is flaky.
 - Lines are only added, never changed. Each answer keeps the version of the code that gave it. The result is published on 10 January 2027, whatever it is.
 
-`node eval/live.js add <folder>` saves new answers, `node eval/live.js score <folder>` reads the reruns and prints the score.
+A scheduled GitHub job runs it every 15 minutes and saves the answers on the [`live` branch](https://github.com/yadnyeshkolte/known-red/tree/live). To run it yourself: `node eval/live.js add <folder>` saves new answers, `node eval/live.js score <folder>` reads the reruns and prints the score.
