@@ -44,7 +44,12 @@ export class Meko {
     const body = JSON.stringify({ jsonrpc: '2.0', method, ...(params && { params }), ...(!note && { id: ++this.id }) });
     let res;
     for (let tries = 0; ; tries++) {
-      res = await this.fetch(this.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(45_000) });
+      try {
+        res = await this.fetch(this.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(45_000) });
+      } catch (e) {
+        if (e.name === 'TimeoutError') throw new Error(`Meko did not answer ${method} within 45 seconds.`);
+        throw new Error(this.url === LOCAL ? 'Cannot reach Meko on this computer. Run "meko start" first.' : `Cannot reach Meko at ${new URL(this.url).host}. Check your connection.`);
+      }
       if (res.status !== 429 || tries === 3) break; // 429 means the call was not run, so it is safe to send again
       await sleep(1000 * 2 ** tries);
     }

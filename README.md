@@ -38,6 +38,8 @@ It never says "ignore this". If no failed test can be found in a red job, the wh
 
 ## Try it
 
+Testing it for the first time? [DEVELOPER.md](DEVELOPER.md) goes through it step by step, needs no Meko account, and says how to send feedback.
+
 You need Node 22 or newer and the [GitHub CLI](https://cli.github.com), signed in. There is nothing to install.
 
 ```sh
