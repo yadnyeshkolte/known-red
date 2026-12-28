@@ -137,7 +137,7 @@ So it pays off where the same failures keep coming back. In our data, 27 of the 
 
 ## Limits
 
-- It reads logs from GitHub Actions for Go, Ginkgo, Vitest, Jest, Node's own test runner, pytest and Python's unittest. A failed build without a failed test has to be read by hand.
+- It reads logs from GitHub Actions for Go, Ginkgo, Vitest, Jest, Node's own test runner, pytest and Python's unittest. When no test failed because an outside server did not answer, it names the server ("Connection to security.ubuntu.com: address not found") and follows the same rules. Any other failed build without a failed test has to be read by hand.
 - An earlier failure on your own feature branch is never used as evidence, because it may be your own break.
 - "Same error" means the same first 24 words after removing numbers, file paths and line references. So "got 5, want 6" and "got 7, want 8" count as the same error.
 - What a team shares depends on the role in Meko. We tested this with two Meko Cloud accounts, each with its own key. Approved causes reach everyone. The owner and people with the Maintainer role also get the failures that everyone else saved. A person with the Member role gets the causes and their own failures only. So invite teammates as Maintainers. Agents that share one key share everything.

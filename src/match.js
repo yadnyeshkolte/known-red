@@ -76,6 +76,12 @@ const ON_MAIN = {
   },
   seen_unproven: { title: 'Seen before on main, never proven flaky' },
 };
+// The same verdicts when no test failed, because the job could not reach an outside server (see connectionErrors in parse.js).
+export const isConnection = (test) => /^Connection to \S+$/.test(test);
+const ON_CONNECTION = {
+  main_broken: { title: 'Main cannot reach this server either', advice: 'The server is outside this repo. Wait until it answers, then rerun once. If it goes red again, treat it as yours.' },
+  seen_unproven: { title: 'Seen on other branches, no rerun has passed yet', advice: 'Check that the address in your change is right. If you did not touch it, wait and rerun once.' },
+};
 // From "most likely yours" to "least likely yours". A run is only as excusable as its worst test.
 const ORDER = ['failed_again', 'no_record', 'seen_unproven', 'main_broken', 'seen_before'];
 
@@ -90,11 +96,12 @@ export function decide(failure, records) {
   // An earlier failure on the same branch may be the author's own break. On main it is not: it was there before this commit.
   const onMain = !elsewhere.length && isMain(failure.branch);
   const earlier = onMain ? before : elsewhere;
-  const done = (verdict, reason) => ({ verdict, reason, ...VERDICTS[verdict], ...(onMain && ON_MAIN[verdict]), earlier, ignored: records.length - all.length });
+  const outside = isConnection(failure.test); const what = outside ? 'this connection problem' : 'this test and this error'; const again = outside ? 'The same connection failed the same way' : 'The same test failed with the same error';
+  const done = (verdict, reason) => ({ verdict, reason, ...VERDICTS[verdict], ...(onMain && ON_MAIN[verdict]), ...(outside && ON_CONNECTION[verdict]), earlier, ignored: records.length - all.length });
 
   if ((failure.attempt ?? 1) > 1) return done('failed_again', `This is attempt ${failure.attempt} on the same commit and the test still fails.`);
   if (!normalise(failure.error)) return done('no_record', 'The log has no error text for this test, so it cannot be matched exactly.');
-  if (!earlier.length) return done('no_record', `No other branch${onMain ? ' and no earlier commit on main' : ''} has failed with this test and this error.`);
+  if (!earlier.length) return done('no_record', `No other branch${onMain ? ' and no earlier commit on main' : ''} has failed with ${what}.`);
 
   const proofs = earlier.filter((r) => r.outcome === 'passed_on_rerun');
   const lastProof = proofs[0]?.at ?? '';
@@ -103,17 +110,17 @@ export function decide(failure, records) {
   if (mainSince.size >= 2 && onMain) {
     const first = earlier.filter((r) => r.at > lastProof).reduce((a, r) => (Date.parse(a.at) - Date.parse(r.at) <= 7 * 864e5 ? r : a)); // back in time, until a week without this failure
     const commits = new Set(earlier.filter((r) => r.at >= first.at).map((r) => r.sha)).size;
-    return done('main_broken', `${commits} earlier commits on main failed with this test and this error. The first one on record is ${first.sha.slice(0, 7)}, on ${first.at.slice(0, 10)}. No later rerun has passed.`);
+    return done('main_broken', `${commits} earlier commits on main failed with ${what}. The first one on record is ${first.sha.slice(0, 7)}, on ${first.at.slice(0, 10)}. No later rerun has passed.`);
   }
-  if (mainSince.size >= 2) return done('main_broken', `${mainSince.size} commits on main failed with this test and this error in the last 7 days, and no later rerun has passed.`);
+  if (mainSince.size >= 2) return done('main_broken', `${mainSince.size} commits on main failed with ${what} in the last 7 days, and no later rerun has passed.`);
 
   const branches = new Set(earlier.map((r) => r.branch)).size;
   const commits = new Set(earlier.map((r) => r.sha)).size;
   const where = onMain ? `${commits} earlier ${commits === 1 ? 'commit' : 'commits'} on main` : `${branches} other ${branches === 1 ? 'branch' : 'branches'}`;
   if (proofs.length) {
-    return done('seen_before', `The same test failed with the same error on ${where}. ${proofs.length === 1 ? 'Once' : `${proofs.length} times`}, a rerun of the same commit passed.`);
+    return done('seen_before', `${again} on ${where}. ${proofs.length === 1 ? 'Once' : `${proofs.length} times`}, a rerun of the same commit passed.`);
   }
-  return done('seen_unproven', `The same test failed with the same error on ${where}, but no rerun of the same commit has passed.`);
+  return done('seen_unproven', `${again} on ${where}, but no rerun of the same commit has passed.`);
 }
 
 /** One answer for a whole job or run. */

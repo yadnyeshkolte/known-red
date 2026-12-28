@@ -105,3 +105,13 @@ test('a random id in an error does not hide that it is the same failure', () => 
   assert.equal(normalise('le 1.0000000000000216e-05'), 'le e'); // a long decimal number is not an id: records saved before this rule keep their key
   assert.equal(normalise('want deadbeefcafe'), 'want deadbeefcafe'); // letters only: could be a word
 });
+
+test('an outside server that did not answer: same rules, words that fit', () => {
+  const c = { repo: 'o/r', test: 'Connection to security.ubuntu.com', error: 'address not found' }; const at = (d) => `2026-12-0${d}T00:00:00Z`;
+  const mine = { ...c, branch: 'mine', sha: 'cccccccccc', at: at(5) };
+  const seen = decide(mine, [{ ...c, branch: 'one', sha: 'aaaaaaaaaa', at: at(4), outcome: 'passed_on_rerun' }]);
+  assert.equal(seen.verdict, 'seen_before'); assert.match(seen.reason, /The same connection failed the same way on 1 other branch\. Once, a rerun of the same commit passed\./); assert.match(seen.advice, /Rerun this commit once/);
+  const main = decide(mine, ['aaaaaaaaaa', 'bbbbbbbbbb'].map((sha) => ({ ...c, branch: 'main', sha, at: at(4), outcome: 'none' })));
+  assert.equal(main.verdict, 'main_broken'); assert.match(main.advice, /outside this repo/); assert.doesNotMatch(main.advice, /update your branch/);
+  assert.equal(decide(mine, [{ ...c, test: 'Connection to dl.k8s.io', branch: 'one', sha: 'aaaaaaaaaa', at: at(4), outcome: 'passed_on_rerun' }]).verdict, 'no_record'); // another server proves nothing
+});

@@ -99,6 +99,21 @@ function vitestErrors(lines, at = new Map()) {
   return found;
 }
 
+/** Vitest: an error that no test caught. It fails the run although every test passed. Without the line that names a file, a failed test may be hidden behind it, so nothing is claimed. */
+function vitestLoose(lines, at = new Map()) {
+  const found = new Map(); let head = -1;
+  lines.forEach((line, i) => {
+    if (/^⎯+ (?:Unhandled Rejection|Uncaught Exception|Unhandled Error) ⎯+$/.test(line.trim())) head = i;
+    const file = line.match(/^This error originated in "(.+?)" test file\./)?.[1];
+    if (!file || head < 0) return;
+    const said = lines.slice(head, i).find((l) => /^\w*Error: \S/.test(l));
+    const name = `${inRepo(file)} > error outside a test`;
+    if (said && !found.has(name)) { found.set(name, tidy(said)); at.set(name, head); }
+    head = -1;
+  });
+  return found;
+}
+
 /** Jest: "FAIL file", then one "● suite › test" block for each failed test. */
 function jestErrors(lines, at = new Map()) {
   const found = new Map();
@@ -238,13 +253,46 @@ function unittestErrors(lines, at = new Map()) {
   return found;
 }
 
+const HOST = "((?:[a-z0-9-]+\\.)+[a-z]{2,})(?=[/:'\"\\s,]|$)"; // a name with a dot: never localhost, never a number such as 10.0.0.4
+const PROBLEMS = [
+  ['address not found', /temporary failure resolving|could not resolve|no such host|ENOTFOUND|EAI_AGAIN|server misbehaving/i],
+  ['no answer in time', /timed? ?out|ETIMEDOUT/i],
+  ['the connection broke', /connection (?:was )?reset|ECONNRESET|connection refused|ECONNREFUSED|unexpected EOF|early EOF|socket hang up|network is unreachable/i],
+  ['the server had an error', /(?:returned error:|status(?: code)?:?|HTTP\/[\d.]+"?|HTTP) 5\d\d\b|\b50[234] (?:Bad Gateway|Service (?:Temporarily )?Unavailable|Gateway Time-?out)/i],
+];
+/** Lines that programs print when a download failed for good: apt, curl, git, Go, npm and Docker. The address that did not answer is in the named place. */
+const DOWNLOADS = [
+  new RegExp(`^(?:E|Err): .*(?:resolving|connect to) '?${HOST}`, 'i'), new RegExp(`^E: Failed to fetch https?://${HOST}`, 'i'),
+  new RegExp(`^curl: \\(\\d+\\) .*(?:host:|connect to|connection to) ${HOST}`, 'i'), new RegExp(`^fatal: unable to access 'https?://${HOST}`, 'i'),
+  new RegExp(`\\b(?:Get|Head|Post) "?https?://${HOST}`), new RegExp(`\\bdial tcp: lookup ${HOST}`), new RegExp(`^(?:npm (?:error|ERR!)|ERR_PNPM\\w*|\\[?ERR_PNPM\\w*\\]?|WARN) .*https?://${HOST}`),
+];
+const COMPILER = /^\S+\.\w+[:(]\d+[:,]\d+\)?:? |^# \S+\/\S+$|undefined: \w/; // the code itself did not build
+
+/**
+ * A job that died before any test because an outside server did not answer. Only from the last lines before the job stopped, and only for problems
+ * that a change in the repo cannot cause on its own: "404", "403", a wrong checksum or a broken lockfile are not here, because those can be the author's.
+ */
+function connectionErrors(lines, at = new Map()) {
+  const stop = lines.findIndex((l) => /^Process completed with exit code [1-9]/.test(l)); const end = stop < 0 ? lines.length : stop;
+  for (let i = end - 1; i >= Math.max(0, end - 120); i--) {
+    const line = lines[i].trim();
+    if (COMPILER.test(line)) break;
+    const host = DOWNLOADS.map((r) => line.match(r)?.[1]).find(Boolean); const problem = host && PROBLEMS.find(([, r]) => r.test(line))?.[0];
+    if (!problem) continue;
+    const name = `Connection to ${host.toLowerCase()}`; at.set(name, i);
+    return new Map([[name, problem]]);
+  }
+  return new Map();
+}
+
 /** @returns {{test:string,error:string}[]} parent Go tests are dropped when a subtest failed. */
 export function parseLog(log) {
   const lines = clean(log);
   const go = goErrors(lines); const specs = ginkgoErrors(lines);
   const names = [...go.keys()];
   for (const n of names) if (SKIP.has(n) || names.some((k) => k.startsWith(`${n}/`))) go.delete(n);
-  return [...go, ...specs, ...vitestErrors(lines), ...jestErrors(lines), ...nodeErrors(lines), ...pytestErrors(lines), ...unittestErrors(lines)].map(([test, error]) => ({ test, error }));
+  const tests = [...go, ...specs, ...vitestErrors(lines), ...vitestLoose(lines), ...jestErrors(lines), ...nodeErrors(lines), ...pytestErrors(lines), ...unittestErrors(lines)];
+  return (tests.length ? tests : [...connectionErrors(lines)]).map(([test, error]) => ({ test, error }));
 }
 
 const PART = 24_000; // characters. Long enough for every real case we looked at, short enough for an agent to read
@@ -291,7 +339,7 @@ function blockEnd(lines, start) {
 /** The part of the log that belongs to each failed test, so the next agent does not have to search a log of many megabytes. @returns {Map<string,string>} */
 export function logParts(log, tests) {
   const lines = clean(log); const go = goParts(lines, new Set(tests)); const at = new Map();
-  for (const read of [ginkgoErrors, vitestErrors, jestErrors, nodeErrors, unittestErrors]) read(lines, at);
+  for (const read of [ginkgoErrors, vitestErrors, vitestLoose, jestErrors, nodeErrors, unittestErrors, connectionErrors]) read(lines, at);
   const block = (t) => { const i = at.get(t) ?? pytestStart(lines, t); return i < 0 ? [] : lines.slice(i, blockEnd(lines, i)); };
   return new Map(tests.map((t) => [t, fit(go.get(t) ?? block(t))]));
 }

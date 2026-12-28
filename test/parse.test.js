@@ -211,3 +211,39 @@ test('a job that did any work of its own is never a status job', () => {
   assert.equal(isStatusJob(log('##[group]Run actions/checkout@v4', '##[endgroup]') + '\n' + job(['exit 1'])), false);
   assert.equal(isStatusJob(''), false);
 });
+
+const STOP = '##[error]Process completed with exit code 100.';
+const apt = (host, file = 'gperf_3.1-1build1_amd64.deb') => `E: Failed to fetch https://security.ubuntu.com/ubuntu/pool/universe/g/gperf/${file}  Temporary failure resolving '${host}'`;
+
+test('no connection: the address and the problem are named when a job died before any test', () => {
+  const seen = (...l) => parseLog(log(...l, STOP)).map((x) => `${x.test}: ${x.error}`);
+  assert.deepEqual(seen('Get:1 http://azure.archive.ubuntu.com noble InRelease', apt('azure.archive.ubuntu.com'), 'E: Unable to fetch some archives, maybe run apt-get update or try with --fix-missing?'), ['Connection to azure.archive.ubuntu.com: address not found']);
+  assert.deepEqual(seen('curl: (28) Failed to connect to dl.k8s.io port 443 after 130 ms: Connection timed out'), ['Connection to dl.k8s.io: no answer in time']);
+  assert.deepEqual(seen('curl: (6) Could not resolve host: github.com'), ['Connection to github.com: address not found']);
+  assert.deepEqual(seen('go: github.com/a/b@v1.0.0: Get "https://proxy.golang.org/github.com/a/b/@v/v1.0.0.mod": net/http: TLS handshake timeout'), ['Connection to proxy.golang.org: no answer in time']);
+  assert.deepEqual(seen('npm error network request to https://registry.npmjs.org/vite failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org'), ['Connection to registry.npmjs.org: address not found']);
+  assert.deepEqual(seen('fatal: unable to access \'https://github.com/a/b/\': The requested URL returned error: 503'), ['Connection to github.com: the server had an error']);
+});
+
+test('no connection: what could be the author\'s own break is never called a connection failure', () => {
+  const none = (...l) => assert.deepEqual(parseLog(log(...l, STOP)), []);
+  none('E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/main/t/tiff/libtiff5_amd64.deb  404  Not Found [IP: 91.189.91.82 80]');
+  none('E: Failed to fetch http://security.ubuntu.com/dists/Packages.gz  File has unexpected size (4524560 != 4524556). Mirror sync in progress?');
+  none('Error: ERR_PNPM_BROKEN_LOCKFILE', 'pnpm install --no-runtime exited with status 1');
+  none('curl: (22) The requested URL returned error: 404'); none('fatal: unable to access \'https://github.com/a/b/\': The requested URL returned error: 403');
+  none('curl: (7) Failed to connect to localhost port 8080 after 0 ms: Connection refused'); none('dial tcp 127.0.0.1:2379: connect: connection refused'); none('Get "http://10.0.0.4:80/": dial tcp 10.0.0.4:80: i/o timeout');
+  none(`W: ${apt('security.ubuntu.com').slice(3)}`); // only a warning: apt went on with an old copy
+  none(apt('security.ubuntu.com'), ...Array(130).fill('compiling'), 'src/main.go:4: undefined: x'); // long before the end, so it was tried again and is not the reason
+  none(apt('security.ubuntu.com'), 'src/main.go:4:2: undefined: x'); none('curl: (6) Could not resolve host: github.com', 'src/a.ts(3,5): error TS2304: Cannot find name \'x\'.'); // a compiler error came later
+});
+
+test('no connection: a failed test counts, and a connection problem beside it does not add a second failure', () => {
+  assert.deepEqual(parseLog(log('curl: (6) Could not resolve host: github.com', '--- FAIL: TestPort (0.06s)', '    install_test.go:124: exit 1 (want 0)', STOP)).map((x) => x.test), ['TestPort']);
+});
+
+test('vitest: an error outside any test is named by its file, and a crash that hides the failed test is not', () => {
+  const r = parseLog(log('⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯', '', 'Vitest caught 1 unhandled error during the test run.', '⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯', '     Errors  1 error', 'Error: statement has been finalized', ' ❯ get src/server/db.ts:870:24',
+    'Serialized Error: { code: \'ERR_INVALID_STATE\' }', 'This error originated in "test/workshops.test.ts" test file. It doesn\'t mean the error was thrown inside the file itself, but while it was running.', STOP));
+  assert.deepEqual(r, [{ test: 'test/workshops.test.ts > error outside a test', error: 'Error: statement has been finalized' }]);
+  assert.deepEqual(parseLog(log('⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯', '', '⎯⎯⎯⎯⎯⎯ Unhandled Error ⎯⎯⎯⎯⎯⎯⎯', 'TypeError: Map.groupBy is not a function', ' ❯ formatErrorAttempts node_modules/vitest/dist/cli-api.js:9184:17', STOP)), []);
+});

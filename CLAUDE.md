@@ -10,6 +10,8 @@ Tells a coding agent whether a red CI check already failed the same way on anoth
   - Earlier failures on the same branch count only on main. On a feature branch they may be the author's own break.
   - It means "rerun once", never "ignore".
   - If any failed job cannot be read, the run counts as yours. The one exception is a job that runs nothing itself and goes red because another job did (`isStatusJob`), and only when no job was cancelled, timed out or missing (`explained`). Keep both strict.
+- A connection failure (`connectionErrors` in `src/parse.js`) counts only when no test failed and the last lines name an outside server that did not answer. Never add 404, 403, checksums or lockfiles: those can be the author's own break.
+- `follow` is what the GitHub Action runs. It may start one rerun, only for a first attempt with the answer "Seen before", and only when the project turned that on. It never checks out the run's code.
 - Each distinct failure has its own Meko conversation ids (`caseOf`), one for records and one for answers. A search over the whole datapack loses exact matches behind lookalikes.
 - Failure and rerun records are only added, never changed.
 - A cause that an agent found is a proposal until a person approves it. Never add an approve tool to `src/mcp.js`, and never show a proposal in an answer.
