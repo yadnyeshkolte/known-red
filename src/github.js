@@ -5,6 +5,7 @@ import { parseLog, logParts, isStatusJob } from './parse.js';
 import { pool } from './ledger.js';
 
 const run = promisify(execFile);
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const MOST = 25; // a job with more failed tests than this is a broken build, and its log parts are not worth keeping
 const REPO = /^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/; // never only dots: this goes into an API path
 
@@ -15,13 +16,37 @@ export function readTarget(target, runId) {
   return { repo, id: String(id), attempt: m?.[3] ? +m[3] : undefined };
 }
 
+const REFUSED = /HTTP 4\d\d|not installed/; // asking again would give the same answer
+/** Tries again when the connection drops or GitHub has a problem of its own. */
+export async function steady(ask, wait = 1000) {
+  for (let left = 3; ; left--) {
+    try { return await ask(); } catch (e) { if (!left || REFUSED.test(e.message)) throw e; await sleep(wait * (4 - left)); }
+  }
+}
+
+/** A job's log, or null when GitHub has deleted it. Any other problem is an error: a log we failed to read must not look like one that is gone. */
+export async function logOf(ask) {
+  try { return await ask(); } catch (e) { if (/HTTP (404|410)/.test(e.message)) return null; throw e; }
+}
+
+/** Every job of a run. GitHub gives 100 at a time. */
+export async function allJobs(page) {
+  const jobs = [];
+  for (let p = 1; ; p++) {
+    const d = await page(p);
+    jobs.push(...d.jobs);
+    if (jobs.length >= d.total_count || !d.jobs.length) return { jobs, total: d.total_count };
+  }
+}
+
 let escapes = ['--allow-escape-sequences']; // newer gh versions need this for logs, older ones do not know it
-async function api(path, raw = false) {
+const api = (path, raw) => steady(() => ask(path, raw));
+async function ask(path, raw = false) {
   try {
     const { stdout } = await run('gh', ['api', ...(raw ? escapes : []), path], { maxBuffer: 200e6, timeout: raw ? 180_000 : 60_000 });
     return raw ? stdout : JSON.parse(stdout);
   } catch (e) {
-    if (raw && escapes.length && /unknown flag/.test(e.stderr)) { escapes = []; return api(path, raw); }
+    if (raw && escapes.length && /unknown flag/.test(e.stderr)) { escapes = []; return ask(path, raw); }
     if (e.code === 'ENOENT') throw new Error('The GitHub CLI (gh) is not installed.');
     throw new Error(`GitHub: ${(e.stderr || e.message).trim().split('\n')[0]}`);
   }
@@ -36,17 +61,17 @@ export function explained(gates, jobs, total = jobs.length) {
 }
 
 export async function failuresIn(repo, r, attempt) {
-  const { jobs, total_count: total } = await api(`repos/${repo}/actions/runs/${r.id}/attempts/${attempt}/jobs?per_page=100`);
-  const lost = []; const gates = [];
+  const { jobs, total } = await allJobs((p) => api(`repos/${repo}/actions/runs/${r.id}/attempts/${attempt}/jobs?per_page=100&page=${p}`));
+  const lost = []; const gates = []; let trouble; // lost: jobs without a log, for any reason. trouble: the first reason other than "deleted"
   const lists = await pool(jobs.filter((j) => j.conclusion === 'failure'), 4, async (j) => {
-    let log;
-    try { log = await api(`repos/${repo}/actions/jobs/${j.id}/logs`, true); } catch { lost.push(j.name); return []; } // GitHub deletes old logs
+    const log = await logOf(() => api(`repos/${repo}/actions/jobs/${j.id}/logs`, true)).catch((e) => { trouble ??= e; return null; });
+    if (log === null) { lost.push(j.name); return []; }
     const failed = parseLog(log);
     if (!failed.length && isStatusJob(log)) gates.push(j);
     const parts = failed.length <= MOST ? logParts(log, failed.map((t) => t.test)) : new Map();
     return failed.map((t) => ({ ...t, excerpt: parts.get(t.test), repo, branch: r.head_branch, sha: r.head_sha, run: r.id, job: j.name, at: j.started_at, attempt }));
   });
-  return { jobs, lost, status: explained(gates, jobs, total), failures: lists.flat() };
+  return { jobs, lost, trouble, status: explained(gates, jobs, total), failures: lists.flat() };
 }
 
 /** The failed tests of a run's newest attempt, or of the attempt that the link names. */
@@ -62,6 +87,7 @@ export async function readRerun(repo, id) {
   if (r.status !== 'completed') throw new Error('That run has not finished yet.');
   if (r.run_attempt < 2) return [];
   const [first, last] = await Promise.all([failuresIn(repo, r, 1), failuresIn(repo, r, r.run_attempt)]);
+  if (first.trouble || last.trouble) throw first.trouble ?? last.trouble; // half a comparison would leave out reruns that failed again
   return first.failures.flatMap((f) => {
     const job = last.jobs.find((j) => j.name === f.job)?.conclusion;
     if (job === 'success') return [{ ...f, outcome: 'passed_on_rerun' }];

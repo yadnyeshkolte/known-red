@@ -57,8 +57,8 @@ export async function learn(ledger, repo, { days = 14, max = 60 } = {}) {
   const lists = await pool(runs, 6, async (r) => {
     try {
       if (r.conclusion === 'success') return await readRerun(repo, r.id);
-      const { failures, lost } = await readRun(repo, r.id);
-      return lost.length && !failures.length ? null : failures;
+      const { failures, lost, trouble } = await readRun(repo, r.id);
+      return trouble || (lost.length && !failures.length) ? null : failures; // null counts as unreadable
     } catch { return null; }
   });
   return { runs: runs.length, unreadable: lists.filter((l) => !l).length, ...await remember(ledger, lists.flatMap((l) => l ?? [])) };
