@@ -14,6 +14,9 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
     - shell: bash
       # The run that just finished is only read, never checked out: it can come from a stranger's pull request.
       run: |

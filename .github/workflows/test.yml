@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
+      fail-fast: false # a cancelled job cannot be explained, so the whole run would count as yours
       matrix:
         node: [22, 24]
     steps:
