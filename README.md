@@ -70,7 +70,7 @@ node src/cli.js review                       # approve or reject the causes that
 
 ### Let it record by itself
 
-One file in your repo makes every failed run and every rerun part of the memory, with nobody typing a command. Add your Meko key as a secret called `MEKO_API_KEY`, then save this as `.github/workflows/known-red.yml` on your main branch:
+One file in your repo makes every failed test it can read, and its rerun, part of the memory, with nobody typing a command. Add your Meko key as a secret called `MEKO_API_KEY`, then save this as `.github/workflows/known-red.yml` on your main branch:
 
 ```yaml
 name: Known Red

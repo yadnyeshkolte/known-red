@@ -25,6 +25,10 @@ These rules were written on 28 December 2026, before the first answer.
 
 Still 43 answers and no rerun, so nothing had been scored. The wording of the advice changed ("red again proves nothing either way"), and an answer now says how often the first rerun passed. The rules that choose the answer did not change.
 
+## Changed on 29 December 2026, 05:28 UTC
+
+One change in the log reader. When a whole Node test file crashes, Node prints only "test failed". That no longer counts as an error text, so two different crashes can never look the same. None of the 6,411 failed tests in the history has that text. The rules that choose the answer did not change.
+
 ## How it runs
 
 A GitHub job is set to run every 15 minutes. GitHub's timer started it only once in the first day, so in between we start the same job by hand. It saves the answers on the [`live` branch](https://github.com/yadnyeshkolte/known-red/tree/live). To run it yourself: `node eval/live.js add <folder>` saves new answers, `node eval/live.js score <folder>` reads the reruns and prints the score.
