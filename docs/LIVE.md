@@ -31,4 +31,4 @@ One change in the log reader. When a whole Node test file crashes, Node prints o
 
 ## How it runs
 
-A GitHub job is set to run every 15 minutes. GitHub's timer started it only once in the first day, so in between we start the same job by hand. It saves the answers on the [`live` branch](https://github.com/yadnyeshkolte/known-red/tree/live). To run it yourself: `node eval/live.js add <folder>` saves new answers, `node eval/live.js score <folder>` reads the reruns and prints the score.
+A GitHub job is set to run every 15 minutes. GitHub's timer started it only twice in the first day, so until 29 December we started the same job by hand in between. Since then each run waits about 13 minutes and starts the next one, until 10 January. It saves the answers on the [`live` branch](https://github.com/yadnyeshkolte/known-red/tree/live). To run it yourself: `node eval/live.js add <folder>` saves new answers, `node eval/live.js score <folder>` reads the reruns and prints the score.

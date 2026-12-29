@@ -5,8 +5,7 @@ on:
   schedule:
     - cron: '4,19,34,49 * * * *'
   workflow_dispatch:
-permissions:
-  contents: write
+permissions: {}
 concurrency:
   group: live
 jobs:
@@ -14,6 +13,8 @@ jobs:
     if: github.repository == 'yadnyeshkolte/known-red'
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -34,3 +35,19 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
           git diff --cached --quiet || { git commit -qm "Live answers" && git push -q; }
+  # GitHub's timer skips most of its turns, so each run waits and starts the next one, until the result is published.
+  # The group above lets one run work and one wait, so there is never more than one chain. This job reads no logs and runs no code of ours.
+  again:
+    needs: live
+    if: always() && github.repository == 'yadnyeshkolte/known-red'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: write
+    steps:
+      - run: |
+          if [ "$(date -u +%Y%m%d)" -ge 20270110 ]; then echo 'The live test is over.'; exit 0; fi
+          sleep 780
+          for try in 1 2 3 4 5; do gh workflow run live.yml --ref main -R "$GITHUB_REPOSITORY" && exit 0; sleep 20; done; exit 1
+        env:
+          GH_TOKEN: ${{ github.token }}
