@@ -91,6 +91,8 @@ jobs:
 
 The answer is on the summary page of that run. It reads the finished run's logs and never runs its code, so it is safe for pull requests from forks. With `rerun: true` it starts at most one rerun for a run, and only when there is proof.
 
+This repo [uses it on its own tests](.github/workflows/known-red.yml), in a datapack of its own. We tried it with a test that failed on purpose on two branches: first "No earlier record", then the rerun was saved, and [on the second branch](https://github.com/yadnyeshkolte/known-red/actions/runs/52455702324) it said "Seen before on another branch". GitHub shows the summary only when you are signed in.
+
 ### Connect a coding agent
 
 ```sh
