@@ -192,6 +192,8 @@ function suitesOf(lines, line) {
 }
 
 /** Reads `error:` from the details under a failed TAP test: plain, quoted, or a block of lines. */
+/** Node says only "test failed" when a whole file crashed. Two different crashes would look the same, so it is no error text and never matches. */
+const vague = (error) => (/^'?test failed'?$/.test(error) ? '' : error);
 function tapError(lines) {
   const i = lines.findIndex((l) => /^\s*error: /.test(l));
   if (i < 0) return '';
@@ -218,7 +220,7 @@ function nodeErrors(lines, at = new Map()) {
       if (info.some((l) => /failureType: 'subtestsFailed'/.test(l))) return; // the subtest is reported on its own
       const file = info.map((l) => l.match(/^\s*location: '(.+?):\d+:\d+'/)?.[1]).find(Boolean);
       const id = [file && inRepo(file), ...parents.slice(0, m[1].length / 4), m[2]].filter(Boolean).join(' > ');
-      found.set(id, tapError(info)); at.set(id, i);
+      found.set(id, vague(tapError(info))); at.set(id, i);
       return;
     }
     const file = line.match(SPEC_FILE)?.[1]; const name = file && lines[i + 1]?.match(/^\s*✖ (.+?) \([\d.]+ms\)\s*$/)?.[1];
@@ -226,7 +228,7 @@ function nodeErrors(lines, at = new Map()) {
     let end = i + 2;
     while (end < lines.length && end < i + 20 && !SPEC_FILE.test(lines[end])) end++;
     const id = [inRepo(file), ...suitesOf(lines, lines[i + 1].trim()), name].join(' > ');
-    found.set(id, wholeError(lines.slice(i + 2, end))); at.set(id, i);
+    found.set(id, vague(wholeError(lines.slice(i + 2, end)))); at.set(id, i);
   });
   return found;
 }

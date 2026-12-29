@@ -247,3 +247,9 @@ test('vitest: an error outside any test is named by its file, and a crash that h
   assert.deepEqual(r, [{ test: 'test/workshops.test.ts > error outside a test', error: 'Error: statement has been finalized' }]);
   assert.deepEqual(parseLog(log('⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯', '', '⎯⎯⎯⎯⎯⎯ Unhandled Error ⎯⎯⎯⎯⎯⎯⎯', 'TypeError: Map.groupBy is not a function', ' ❯ formatErrorAttempts node_modules/vitest/dist/cli-api.js:9184:17', STOP)), []);
 });
+
+test('node: a file that crashed has no error text, so two different crashes never match', () => {
+  assert.deepEqual(parseLog(log(...tap(1, 'test/a.test.js', AT, "error: 'test failed'"))).map((f) => f.error), ['']);
+  const spec = parseLog(log('✖ failing tests:', '', 'test at test/a.test.js:1:1', '✖ test/a.test.js (32.7ms)', "  'test failed'"));
+  assert.deepEqual(spec, [{ test: 'test/a.test.js > test/a.test.js', error: '' }]); // still counted as a failure
+});
