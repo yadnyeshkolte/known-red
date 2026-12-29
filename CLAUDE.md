@@ -4,7 +4,7 @@ Tells a coding agent whether a red CI check already failed the same way on anoth
 
 - `npm test` runs the tests, `npm run eval` replays the 39 real cases. Run both before every commit.
 - `src/match.js` holds the rules, `src/parse.js` reads logs and `src/report.js` writes the agent's answer. The browser loads all three, so no Node imports there.
-- Public copy: https://known-red.pages.dev (Cloudflare Pages). `node src/cli.js build --pack ci-history` writes `dist/` from Meko Cloud (without `--pack` it takes the old datapack with 302 failures), then `npx wrangler pages deploy dist --project-name known-red --branch main`.
+- Public copy: https://known-red.yadnyeshkolte.workers.dev (Cloudflare Workers), with a second copy on https://known-red.pages.dev, because some connections cut every pages.dev address. `node src/cli.js build --pack ci-history` writes `dist/` from Meko Cloud (without `--pack` it takes the old datapack with 302 failures), then publish both: `npx wrangler deploy --assets dist --name known-red --compatibility-date 2026-12-17` and `npx wrangler pages deploy dist --project-name known-red --branch main`.
 - Rules that must stay true:
   - "Seen before" needs the same repo, test and error, and a rerun of the same commit that passed.
   - Earlier failures on the same branch count only on main. On a feature branch they may be the author's own break.

@@ -6,9 +6,9 @@ Known Red is a shared memory of failed checks for coding agents, kept in [Meko](
 
 **When the memory had a useful record, Codex needed 18 steps instead of 57, and 37% fewer tokens.** That is the total over 18 real failures. Without a record, asking costs extra: [both halves are here](#does-it-work).
 
-**[Open the live demo](https://known-red.pages.dev)**. It is a read-only copy of the history in Meko Cloud. You can paste a failed log there, and it is checked in your browser.
+**[Open the live demo](https://known-red.yadnyeshkolte.workers.dev)**. It is a read-only copy of the history in Meko Cloud. You can paste a failed log there, and it is checked in your browser. If it does not open, there is a [second copy](https://known-red.pages.dev).
 
-[![The first screen: a board with one lamp for each different failure. Lines from 38 branches join and run into one lamp, and from there a green line leads to the answer "Seen before: rerun this commit once"](docs/dashboard.png)](https://known-red.pages.dev)
+[![The first screen: a board with one lamp for each different failure. Lines from 38 branches join and run into one lamp, and from there a green line leads to the answer "Seen before: rerun this commit once"](docs/dashboard.png)](https://known-red.yadnyeshkolte.workers.dev)
 
 Every lamp is a different failure from GitHub, and two months of them can be played back. The one in the picture is a Vite test. When it went red on this branch, it had already failed the same way on 38 others, and 8 reruns of the same commit had passed. On the first screen you make the call yourself before you see that.
 
@@ -17,7 +17,7 @@ Every lamp is a different failure from GitHub, and two months of them can be pla
 | Part | What to look at | Proof |
 |---|---|---|
 | What Meko does here | Memory, shared memory, knowledge base, artifacts, self-learning, conversations and traces | [What each part holds](#how-it-uses-meko), [`src/ledger.js`](src/ledger.js), [`src/notes.js`](src/notes.js) |
-| The data | 3,826 real failures of four public projects in two months, none made up | [Browse them](https://known-red.pages.dev/#/failures), [`data/`](data) |
+| The data | 3,826 real failures of four public projects in two months, none made up | [Browse them](https://known-red.yadnyeshkolte.workers.dev/#/failures), [`data/`](data) |
 | Tests and replay | Tests on every push, and a replay that needs no key | [Test runs](https://github.com/yadnyeshkolte/known-red/actions), [`test/`](test), [`eval/`](eval) |
 | How it decides | A rerun of the same commit is the proof, and a person approves every cause before agents see it | [The rules](src/match.js), [the answers](#the-answers) |
 | Honest results | What works, what does not, and by how much | [Test results](docs/RESULTS.md), [limits](#limits) |

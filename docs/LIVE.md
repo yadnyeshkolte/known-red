@@ -27,4 +27,4 @@ Still 43 answers and no rerun, so nothing had been scored. The wording of the ad
 
 ## How it runs
 
-A GitHub job is set to run every 15 minutes. GitHub's timer had not started it once by 28 December, so until it does, we start the same job by hand. It saves the answers on the [`live` branch](https://github.com/yadnyeshkolte/known-red/tree/live). To run it yourself: `node eval/live.js add <folder>` saves new answers, `node eval/live.js score <folder>` reads the reruns and prints the score.
+A GitHub job is set to run every 15 minutes. GitHub's timer started it only once in the first day, so in between we start the same job by hand. It saves the answers on the [`live` branch](https://github.com/yadnyeshkolte/known-red/tree/live). To run it yourself: `node eval/live.js add <folder>` saves new answers, `node eval/live.js score <folder>` reads the reruns and prints the score.

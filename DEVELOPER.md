@@ -8,7 +8,7 @@ Thank you for testing this. You need no earlier knowledge of the project.
 
 ## Part 1: a first look, no account needed
 
-1. Open the [live demo](https://known-red.pages.dev), make the call on the five red checks, and click a few lamps on the board.
+1. Open the [live demo](https://known-red.yadnyeshkolte.workers.dev), make the call on the five red checks, and click a few lamps on the board.
 2. Get the code and run its tests. You need [Node](https://nodejs.org) 22 or newer. There is nothing else to install.
 
 ```sh
