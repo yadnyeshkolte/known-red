@@ -1,7 +1,6 @@
-import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { follow } from '../src/check.js';
 import { branchOf } from '../src/github.js';
 import { summary } from '../src/report.js';
