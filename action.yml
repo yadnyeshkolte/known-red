@@ -6,7 +6,7 @@ inputs:
     description: Your Meko API key. Store it as a secret.
     required: true
   rerun:
-    description: Set to true to run the failed jobs once more by itself after "Seen before". Needs "actions: write".
+    description: 'Set to true to run the failed jobs once more by itself after "Seen before". Needs the permission "actions: write".'
     default: 'false'
   pack:
     description: Name of the Meko datapack that holds the memory.

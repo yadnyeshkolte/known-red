@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -47,4 +48,13 @@ test('a fork whose branch is called main is not the project\'s main', () => {
 test('the action passes everything through the environment, so a branch name can never become a command', () => {
   const yml = readFileSync(new URL('../action.yml', import.meta.url), 'utf8');
   for (const line of yml.split('\n').filter((l) => l.includes('${{'))) assert.match(line, /^\s+[A-Z_]+: \$\{\{ [\w.|' -]+ \}\}$/);
+});
+
+test('GitHub can read action.yml and the workflows: no plain value holds a colon followed by a space', () => {
+  // One such colon in a description made the whole Action unreadable for GitHub.
+  const files = ['action.yml', ...readdirSync(new URL('../.github/workflows/', import.meta.url)).map((f) => `.github/workflows/${f}`)];
+  for (const file of files) for (const [i, line] of readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').split('\n').entries()) {
+    const value = line.match(/^\s*(?:- )?[\w-]+: +(?!['"{[|>#])(.*)$/)?.[1].replace(/ #.*/, '');
+    assert.ok(!/: /.test(value ?? ''), `${file}, line ${i + 1}: ${line.trim()}`);
+  }
 });
