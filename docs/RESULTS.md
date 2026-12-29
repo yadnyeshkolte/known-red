@@ -33,6 +33,12 @@ The first two rows are one mark. No rule was changed afterwards to pass.
 - The 9 server failures that nobody reran were read by hand. All were real problems outside the project.
 - `eval/december.js` gives one of the 2,651 jobs a different answer than the first run did (421 "Seen before" instead of 422). The first run also remembered jobs with more than 25 failed tests, which Known Red never saves. No mark changes.
 
+## How often a failure is a repeat
+
+Of the 3,826 failures from 1 November to 28 December, **2,009 (53%) had already happened on another branch**: same project, same test, same error, another commit. For 1,822 of them (48%), the earlier one was at least a day old. Print it without a key: `node eval/repeats.js`.
+
+A repeat is not the same as a flaky test. Known Red says "Seen before" only when a rerun has proved it, so many of these get "Not proven flaky" or "Main is broken". A few tests that fail very often weigh a lot: without the 10 commonest failures the share is 40%.
+
 ## A smaller replay, checked by hand
 
 `npm run eval` replays real failures in time order. Each one only sees failures that started before it.

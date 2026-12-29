@@ -22,6 +22,8 @@ Every lamp is a different failure from GitHub, and two months of them can be pla
 | How it decides | A rerun of the same commit is the proof, and a person approves every cause before agents see it | [The rules](src/match.js), [the answers](#the-answers) |
 | Honest results | What works, what does not, and by how much | [Test results](docs/RESULTS.md), [limits](#limits) |
 
+**More than half of these failures were repeats.** 2,009 of the 3,826 had already happened on another branch, with the same test and the same error. Count them yourself without a key: `node eval/repeats.js`.
+
 ## The answers
 
 | Answer | When | What the agent is told |
