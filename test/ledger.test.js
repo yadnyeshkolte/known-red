@@ -287,13 +287,14 @@ test("the owner's dashboard and checks use a teammate's records", async () => {
   assert.equal((await checkFailure(owner, { ...mine, ...odd })).verdict, 'seen_before');
 });
 
-test('a teammate proposes a cause, the owner approves it, and the teammate gets it back', async () => {
+test('a teammate proposes a cause, the owner approves it, and the agent that is still running gets it within a minute', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const { owner, second } = await team();
   await agent(second, 'codex', ['record_cause', found]);
   const [p] = await owner.proposals();
   assert.equal(p.by, 'codex');
   assert.doesNotMatch((await agent(second, 'codex', ['check_failure', asked]))[0], /clock/);
-  await owner.review(p, true); second.shared = undefined;
+  await owner.review(p, true); t.mock.timers.tick(60_000); // nobody restarts the teammate's agent
   assert.equal((await owner.proposals()).length, 0);
   assert.match((await agent(second, 'codex', ['check_failure', asked]))[0], /Known cause: It reads the clock twice/);
 });

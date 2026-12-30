@@ -165,11 +165,13 @@ export class Ledger {
     return id;
   }
 
-  /** The shared causes. Read once, because they change rarely. */
+  /** The shared causes. Kept for a minute, so an agent that keeps running gets a cause that a person approved in the meantime. */
   causes() {
-    this.shared ??= this.pages({ promoted: true }, 'promoted_memories').then((rows) => rows.map(inText).filter((r) => r?.kind === 'cause'));
-    this.shared.catch(() => { this.shared = undefined; });
-    return this.shared;
+    if (this.shared && Date.now() - this.shared.at < 60_000) return this.shared.rows;
+    const rows = this.pages({ promoted: true }, 'promoted_memories').then((l) => l.map(inText).filter((r) => r?.kind === 'cause'));
+    this.shared = { at: Date.now(), rows };
+    rows.catch(() => { this.shared = undefined; });
+    return rows;
   }
 
   async pages(args, field) {

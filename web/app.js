@@ -84,8 +84,8 @@ function shiftPane() {
   }
   const right = call === c.truth; const flaky = c.truth === 'flaky'; const d = said(c);
   return [h('section', { class: 'outcome', tabindex: '-1', 'data-right': String(right) }, h('p', { class: 'asked' }, `Red check ${shift.i + 1} of ${n}: ${lastPart(f.test)}`),
-    h('h2', {}, right ? (flaky ? 'Right. It was not the code.' : 'Right. It was real.') : flaky ? 'It was not the code.' : 'This one was real.'),
-    h('p', {}, flaky ? 'The same commit passed on a rerun, with nothing changed. ' : 'It was fixed by changing the code or the test. ', runOf(f, 'See the run on GitHub'))),
+    h('h2', {}, right ? (flaky ? 'Right. It was flaky.' : 'Right. It was real.') : flaky ? 'This one was flaky.' : 'This one was real.'),
+    h('p', {}, flaky ? 'The same commit passed on a rerun, with nothing changed. So this change did not break it, but the test or the code can still have a fault that shows up now and then. ' : 'It was fixed by changing the code or the test. ', runOf(f, 'See the run on GitHub'))),
   field(d, 'Known Red, asked at that moment, says'),
   h('div', { class: 'under' }, h('p', { class: 'actions' }, h('button', { type: 'button', onclick: () => { shift.i++; route(); desk.scrollTop = 0; (desk.querySelector('.choice button') ?? desk.querySelector('h2'))?.focus({ preventScroll: true }); } }, shift.i + 1 < n ? 'Next red check' : 'See how you did'), h('a', { class: 'button plain', href: `#/f/${c.x.id}` }, 'Everything about it')), tally(), shift.i === 0 && wideOf(c) && h('p', { class: 'quiet' }, `Of the ${shift.of} cases, we open with the one that hit the most branches. The others are random, chosen so that every answer comes up.`))];
 }
