@@ -1,0 +1,55 @@
+diff -ruN a/core/content/proxy/content_writer.go b/core/content/proxy/content_writer.go
+--- a/core/content/proxy/content_writer.go
++++ b/core/content/proxy/content_writer.go
+@@ -32,10 +32,11 @@
+ )
+ 
+ type remoteWriter struct {
+-	ref    string
+-	client contentapi.TTRPCContent_WriteClient
+-	offset int64
+-	digest digest.Digest
++	ref      string
++	client   contentapi.TTRPCContent_WriteClient
++	offset   int64
++	digest   digest.Digest
++	recvDone bool
+ }
+ 
+ // send performs a synchronous req-resp cycle on the client.
+@@ -45,12 +46,10 @@
+ 	}
+ 
+ 	resp, err := rw.client.Recv()
+-
+-	if err == nil {
+-		// try to keep these in sync
+-		if resp.Digest != "" {
+-			rw.digest = digest.Digest(resp.Digest)
+-		}
++	if err != nil {
++		rw.recvDone = true
++	} else if resp.Digest != "" {
++		rw.digest = digest.Digest(resp.Digest)
+ 	}
+ 
+ 	return resp, err
+@@ -151,5 +150,17 @@
+ }
+ 
+ func (rw *remoteWriter) Close() error {
+-	return rw.client.CloseSend()
++	if err := rw.client.CloseSend(); err != nil {
++		return err
++	}
++	// Drain the final response so Abort cannot race the server's deferred writer.Close.
++	for !rw.recvDone {
++		if _, err := rw.client.Recv(); err != nil {
++			rw.recvDone = true
++			if err != io.EOF {
++				return errgrpc.ToNative(err)
++			}
++		}
++	}
++	return nil
+ }

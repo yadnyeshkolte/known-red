@@ -1,0 +1,20 @@
+[with-1] changed: core/content/proxy/content_writer.go 
+[with-1] runs 3200 same-message failures 0 all failures 0
+[with-2] changed: core/content/proxy/content_writer.go 
+[with-2] runs 3200 same-message failures 0 all failures 0
+[with-3] changed: core/content/proxy/content_writer.go 
+[with-3] runs 3200 same-message failures 0 all failures 0
+[with-4] changed: core/content/proxy/content_writer.go 
+[with-4] runs 3600 same-message failures 0 all failures 0
+[with-5] changed: core/content/proxy/content_writer.go 
+[with-5] runs 3600 same-message failures 0 all failures 0
+[without-1] changed: core/content/proxy/content_writer.go 
+[without-1] runs 3200 same-message failures 0 all failures 0
+[without-2] changed: core/content/proxy/content_writer.go 
+[without-2] runs 3200 same-message failures 0 all failures 0
+[without-3] changed: core/content/proxy/content_writer.go 
+[without-3] runs 3200 same-message failures 0 all failures 0
+[without-4] changed: core/content/proxy/content_writer.go 
+[without-4] runs 3600 same-message failures 0 all failures 0
+[without-5] changed: core/content/proxy/content_writer.go 
+[without-5] runs 6000 same-message failures 0 all failures 0

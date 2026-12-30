@@ -1,0 +1,25 @@
+[waits 1] runs 2800 same-message failures 0 all failures 0
+[base 1] runs 2800 same-message failures 49 all failures 49
+[base 1]      49         testsuite.go:123: Cleanup failed: failed to abort c1-commiterror-state: unlinkat .../ingest/<id>: directory not empty
+[slow 1] runs 2800 same-message failures 23 all failures 23
+[slow 1]      23         testsuite.go:123: Cleanup failed: failed to abort c1-commiterror-state: unlinkat .../ingest/<id>: directory not empty
+[waits 2] runs 2800 same-message failures 0 all failures 0
+[base 2] runs 2800 same-message failures 84 all failures 84
+[base 2]      84         testsuite.go:123: Cleanup failed: failed to abort c1-commiterror-state: unlinkat .../ingest/<id>: directory not empty
+[slow 2] runs 2750 same-message failures 41 all failures 41
+[slow 2]      41         testsuite.go:123: Cleanup failed: failed to abort c1-commiterror-state: unlinkat .../ingest/<id>: directory not empty
+[waits 3] runs 2800 same-message failures 0 all failures 0
+[base 3] runs 2800 same-message failures 74 all failures 74
+[base 3]      74         testsuite.go:123: Cleanup failed: failed to abort c1-commiterror-state: unlinkat .../ingest/<id>: directory not empty
+[slow 3] runs 2800 same-message failures 52 all failures 52
+[slow 3]      52         testsuite.go:123: Cleanup failed: failed to abort c1-commiterror-state: unlinkat .../ingest/<id>: directory not empty
+[waits 4] runs 2800 same-message failures 0 all failures 0
+[base 4] runs 2800 same-message failures 77 all failures 77
+[base 4]      77         testsuite.go:123: Cleanup failed: failed to abort c1-commiterror-state: unlinkat .../ingest/<id>: directory not empty
+[slow 4] runs 2450 same-message failures 64 all failures 64
+[slow 4]      64         testsuite.go:123: Cleanup failed: failed to abort c1-commiterror-state: unlinkat .../ingest/<id>: directory not empty
+[waits 5] runs 2800 same-message failures 0 all failures 0
+[base 5] runs 2800 same-message failures 69 all failures 69
+[base 5]      69         testsuite.go:123: Cleanup failed: failed to abort c1-commiterror-state: unlinkat .../ingest/<id>: directory not empty
+[slow 5] runs 2800 same-message failures 47 all failures 47
+[slow 5]      47         testsuite.go:123: Cleanup failed: failed to abort c1-commiterror-state: unlinkat .../ingest/<id>: directory not empty

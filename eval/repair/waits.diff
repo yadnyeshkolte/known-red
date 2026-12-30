@@ -1,0 +1,19 @@
+diff --git a/core/content/proxy/content_writer.go b/core/content/proxy/content_writer.go
+index 45718be..fda7142 100644
+--- a/core/content/proxy/content_writer.go
++++ b/core/content/proxy/content_writer.go
+@@ -151,5 +151,13 @@ func (rw *remoteWriter) Truncate(size int64) error {
+ }
+ 
+ func (rw *remoteWriter) Close() error {
+-	return rw.client.CloseSend()
++	if err := rw.client.CloseSend(); err != nil {
++		return err
++	}
++	// wait until the server has closed its writer
++	for {
++		if _, err := rw.client.Recv(); err != nil {
++			return nil
++		}
++	}
+ }

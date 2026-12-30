@@ -119,6 +119,15 @@ The agent tools cannot approve a finding. `record_cause` only saves a proposal. 
 
 Each distinct failure gets its own fixed conversation id. Meko's search ranks by likeness, and in a busy repo the lookalikes push the exact matches out: in our first version, 50 results held none of 20 matching records. Searching inside one case returned every record for all 40 failures we tried on Meko Cloud and all 109 on a local Meko. The code then checks each record again before it uses it.
 
+**One real failure, from the first question to a proven cause** (30 December 2026). A containerd test had failed on 39 branches with "directory not empty".
+
+1. Codex asked about a red run. This test had been seen on 38 other branches, with no cause recorded. Another job in the run could not be read, so the answer for the whole run stayed "treat it as yours". Codex advised one rerun of this job.
+2. Claude Code looked into an older failure of the same test, without internet, and proposed a cause: the client does not wait for the server, which is still writing into the folder that the test deletes.
+3. We tried that in a small test built from containerd's real code. Unchanged, it failed 353 times in 14,000 runs. With only that cause removed, it failed 0 times in 14,000.
+4. A person approved the cause. A new Codex session asked the same question and got it, marked "Found by claude-code, approved by a person".
+
+A containerd developer had suggested the same cause in [a pull request](https://github.com/containerd/containerd/pull/13046) in March, which is still open. Neither agent opened it during these runs, but we cannot rule out that a model knew it from training. **Knowing the cause changed neither Codex's advice nor its repair**: [five runs with it and five without all stopped the failure](docs/RESULTS.md#does-a-shared-cause-help-with-the-repair).
+
 It also works between people. We ran it with two Meko accounts: a cause proposed from one was approved from the other, the owner's, and then came with the next answer to the account that had asked.
 
 The loop that makes it better over time: one agent is told "rerun once", the rerun passes, `rerun` records that, and the next agent on another branch gets proof instead of a guess.

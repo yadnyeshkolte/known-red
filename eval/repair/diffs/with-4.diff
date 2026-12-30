@@ -1,0 +1,50 @@
+diff -ruN a/core/content/proxy/content_writer.go b/core/content/proxy/content_writer.go
+--- a/core/content/proxy/content_writer.go
++++ b/core/content/proxy/content_writer.go
+@@ -36,6 +36,8 @@
+ 	client contentapi.TTRPCContent_WriteClient
+ 	offset int64
+ 	digest digest.Digest
++
++	recvDone bool
+ }
+ 
+ // send performs a synchronous req-resp cycle on the client.
+@@ -45,12 +47,10 @@
+ 	}
+ 
+ 	resp, err := rw.client.Recv()
+-
+-	if err == nil {
+-		// try to keep these in sync
+-		if resp.Digest != "" {
+-			rw.digest = digest.Digest(resp.Digest)
+-		}
++	if err != nil {
++		rw.recvDone = true
++	} else if resp.Digest != "" {
++		rw.digest = digest.Digest(resp.Digest)
+ 	}
+ 
+ 	return resp, err
+@@ -151,5 +151,19 @@
+ }
+ 
+ func (rw *remoteWriter) Close() error {
+-	return rw.client.CloseSend()
++	if err := rw.client.CloseSend(); err != nil {
++		return err
++	}
++
++	// Wait for the server to close the writer before the caller can
++	// reopen or abort the ingest. The server may send a final response.
++	for !rw.recvDone {
++		if _, err := rw.client.Recv(); err != nil {
++			rw.recvDone = true
++			if err != io.EOF {
++				return errgrpc.ToNative(err)
++			}
++		}
++	}
++	return nil
+ }

@@ -1,0 +1,46 @@
+diff -ruN a/core/content/proxy/content_writer.go b/core/content/proxy/content_writer.go
+--- a/core/content/proxy/content_writer.go
++++ b/core/content/proxy/content_writer.go
+@@ -32,10 +32,11 @@
+ )
+ 
+ type remoteWriter struct {
+-	ref    string
+-	client contentapi.TTRPCContent_WriteClient
+-	offset int64
+-	digest digest.Digest
++	ref      string
++	client   contentapi.TTRPCContent_WriteClient
++	offset   int64
++	digest   digest.Digest
++	recvDone bool
+ }
+ 
+ // send performs a synchronous req-resp cycle on the client.
+@@ -51,6 +52,8 @@
+ 		if resp.Digest != "" {
+ 			rw.digest = digest.Digest(resp.Digest)
+ 		}
++	} else {
++		rw.recvDone = true
+ 	}
+ 
+ 	return resp, err
+@@ -151,5 +154,16 @@
+ }
+ 
+ func (rw *remoteWriter) Close() error {
+-	return rw.client.CloseSend()
++	if err := rw.client.CloseSend(); err != nil || rw.recvDone {
++		return err
++	}
++
++	// Wait for the server to close the writer before the caller can abort
++	// or reopen the ingest. CloseSend only closes our half of the stream.
++	rw.recvDone = true
++	_, err := rw.client.Recv()
++	if err == io.EOF {
++		return nil
++	}
++	return errgrpc.ToNative(err)
+ }

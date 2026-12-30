@@ -1,0 +1,11 @@
+run,steps,tokens,seconds
+with-1,13,213891,87
+with-2,9,247868,85
+with-3,8,178344,69
+with-4,10,228310,76
+with-5,10,219064,79
+without-1,9,193316,55
+without-2,11,252250,69
+without-3,10,258612,60
+without-4,10,165192,53
+without-5,9,177499,61

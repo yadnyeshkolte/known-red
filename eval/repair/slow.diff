@@ -1,0 +1,21 @@
+diff --git a/plugins/services/content/contentserver/contentserver.go b/plugins/services/content/contentserver/contentserver.go
+index 6a4abbf..ef5e55a 100644
+--- a/plugins/services/content/contentserver/contentserver.go
++++ b/plugins/services/content/contentserver/contentserver.go
+@@ -21,6 +21,7 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"sync"
++	"time"
+ 
+ 	api "github.com/containerd/containerd/api/services/content/v1"
+ 	"github.com/containerd/errdefs"
+@@ -317,7 +318,7 @@ func (s *service) Write(session api.Content_WriteServer) (err error) {
+ 	if err != nil {
+ 		return errgrpc.ToGRPC(err)
+ 	}
+-	defer wr.Close()
++	defer func() { time.Sleep(2 * time.Millisecond); wr.Close() }()
+ 
+ 	for {
+ 		msg.Action = req.Action

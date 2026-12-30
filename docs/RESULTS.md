@@ -125,3 +125,34 @@ What this does not show:
 - Tokens are input plus output, and most of the input was cached, which is cheaper. Without the cached part it is 15% fewer with a useful record and 9% more on the others.
 - Meko ran on the same computer, and GitHub's answers came from saved copies. There were no fix notes in the memory, so searching for similar fixes could only cost time.
 - An earlier trial of 2 failures (6 runs) asked for the root cause instead. Known Red saved no time there, and tokens went down in one case and up in the other. We changed the question after seeing that.
+
+## Does a shared cause help with the repair?
+
+**Not in this case.** On 30 December 2026 one agent found the cause of a flaky containerd test, `TestContentClient/CommitErrorState`, and a person approved it ([how that went](../README.md#how-it-uses-meko)). Then we asked: does it help a second agent repair the code?
+
+**Is the cause right?** We ran the failing part of containerd in a small test: its real store, server and client, without the rest of the program. It fails with the same message as on GitHub. Three versions, side by side, five rounds:
+
+| Version | Runs | Failures |
+|---|---|---|
+| Unchanged | 14,000 | 353 |
+| The client waits until the server has finished | 14,000 | **0** |
+| The server is 2 milliseconds slower | 13,600 | 227 |
+
+The rule, written before the agents started, asked for about 2,000 runs without a failure. We had expected more failures with the slower server. There were fewer, so that guess was wrong. How often it fails depends on how busy the computer is: with more processors it was 48 in 17,100.
+
+**The repair.** Codex got the source of a commit that had failed, and the log, ten times: five with Known Red and five without. We built every repair and ran the test on it.
+
+| | Stopped the failure | Tokens, middle run | Time, middle run |
+|---|---|---|---|
+| With the shared cause | 5 of 5 | 219,064 | 79 s |
+| Without | 5 of 5 | **193,316** | **60 s** |
+
+By our rule (at least as many repairs, and 25% fewer tokens) it did not help. The middle run with the cause even took 13% more tokens and 32% more time. The two groups overlap, and five runs each are too few to call that a real difference. All ten found the same cause and changed the same file. With the cause in hand, Codex still read the same code to check it. So the recorded cause saved nothing here, on a failure that an agent can explain by itself in about a minute. We have not tested harder ones.
+
+- One failure, one model, ten runs. It is a case study.
+- A containerd developer had suggested this cause in [a pull request](https://github.com/containerd/containerd/pull/13046) in March 2026, which is still open. It appears in none of the runs, but we cannot rule out that a model knew it from training. That may also be why all ten agree.
+- The agents were meant to have no internet, but Codex had a web tool that we had not switched off. All ten opened containerd's contribution guide with it, and nothing else.
+- "Stopped the failure" means 0 failures in at least 3,200 runs of this one test, 36,000 for all ten together. The unchanged code of that commit failed 41 times in 5,600. No containerd maintainer has looked at the repairs, and we did not run the rest of containerd's tests on them.
+- We used Go 1.26 where containerd asks for 1.27, on one computer.
+
+The small test, every count, the cost of each run and all ten repairs are in [`eval/repair/`](../eval/repair).
