@@ -44,7 +44,7 @@ const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
 async function open() {
   const s = settings({ local: opt.local });
-  const ledger = await new Ledger(await new Meko({ ...s, patient: ['build', 'serve', 'follow', 'learn', 'import', 'cause'].includes(process.argv[2]) ? 5 : 0 }).connect(), { name: opt.pack }).open();
+  const ledger = await new Ledger(await new Meko({ ...s, patient: ['build', 'serve', 'follow', 'learn', 'import', 'cause', 'review'].includes(process.argv[2]) ? 5 : 0 }).connect(), { name: opt.pack }).open();
   ledger.engine = s.isLocal ? 'Meko on this computer' : 'Meko Cloud';
   return ledger;
 }
@@ -77,6 +77,7 @@ const commands = {
   },
   async review() {
     if (!process.stdin.isTTY) throw new Error('Approving needs a person at a terminal.');
+    console.log('Reading the shared memory. With thousands of records this can take a few minutes.');
     const ledger = await open(); const list = await ledger.proposals();
     if (!list.length) return console.log('Nothing is waiting for approval.');
     const ask = createInterface({ input: process.stdin, output: process.stdout });
