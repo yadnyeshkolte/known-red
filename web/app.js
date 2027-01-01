@@ -167,7 +167,7 @@ function listPane() {
   };
   changed = (_, done) => done && fill(); fill();
   return [h('div', { class: 'filters' }, h('h2', { tabindex: '-1' }, 'All failures'), h('label', { class: 'search' }, 'Search', h('input', { type: 'search', value: state.q, placeholder: 'Test, error or branch', autocomplete: 'off', spellcheck: 'false', oninput: change('q') })),
-    pick('Repository', 'repo', [['', 'All'], ...repos.map((r) => [r, r])]), pick('Answer', 'answer', [['', 'All'], ...['seen_before', 'seen_unproven', 'main_broken'].map((v) => [v, SHORT[v]])])), !state.q && !state.repo && !state.answer && nextList(), count, rows];
+    pick('Repository', 'repo', [['', 'All'], ...repos.map((r) => [r, r])]), pick('Answer', 'answer', [['', 'All'], ...['seen_before', 'seen_unproven', 'main_broken'].map((v) => [v, SHORT[v]])])), !state.q && !state.repo && !state.answer && nextList(), count, rows].filter(Boolean);
 }
 /** The filters live in the address, so Back and a shared link show the same list. */
 const listLink = () => { const p = new URLSearchParams(['q', 'repo', 'answer'].filter((k) => state[k]).map((k) => [k, state[k]])); return `#/failures${p.size ? `?${p}` : ''}`; };
