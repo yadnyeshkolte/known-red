@@ -113,6 +113,8 @@ node src/cli.js next                         # needs psql and any Postgres datab
 
 Exact matching answers one red check at a time. This question needs the whole history at once: which failures keep coming back, on how many branches, and have no approved cause? The command copies the records from Meko into Postgres and counts them there with [one SQL query](src/sql.js). Put the login in `.env` as `PGHOST`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`. When it is set, agents get a seventh tool, `next_to_investigate`, so an agent with time to spare can pick the most expensive open failure, look for its cause and propose it.
 
+Ours is YugabyteDB AMP, a managed Postgres, beside Meko Cloud. The list [on the site](https://known-red.yadnyeshkolte.workers.dev/#/failures) was counted there, and shows its SQL.
+
 Meko stays the memory. The tables can be dropped and filled again, and no answer to a red check depends on them. Try it on our public data, without a Meko key: `node src/cli.js next --file data/history.jsonl`. The same tables give the same 2,009 of 3,826 repeats as our own code.
 
 ## How it uses Meko

@@ -158,9 +158,11 @@ function listPane() {
   const change = (key) => (e) => { state[key] = e.target.value; state.rows = 100; fill(); history.replaceState(null, '', listLink()); };
   const pick = (label, key, options) => h('label', {}, label, h('select', { onchange: change(key) }, options.map(([v, t]) => h('option', { value: v, selected: state[key] === v }, t))));
   const order = [...lamps.values()].sort((a, b) => b.list.at(-1).t - a.list.at(-1).t);
+  const first = nextList();
   const fill = () => {
     const q = state.q.trim().toLowerCase(); const now = room.now;
     const list = order.filter((l) => l.list[0].t <= now && (!state.repo || l.repo === state.repo) && (!state.answer || room.stateOf(l) === state.answer) && (!q || `${l.test}\n${l.error}\n${l.list.map((m) => m.f.branch).join('\n')}`.toLowerCase().includes(q)));
+    if (first) first.hidden = Boolean(q || state.repo || state.answer || now < stop);
     room.dim(q || state.repo || state.answer ? new Set(list.map((l) => l.key)) : null);
     rows.replaceChildren(...list.slice(0, state.rows).map((l) => { const past = l.list.filter((m) => m.t <= now); const n = branches(past.map((m) => m.f)); return h('li', {}, h('a', { href: `#/f/${past.at(-1).id}`, onpointerenter: () => room.point(l.key), onpointerleave: () => room.point(null), onfocus: () => room.point(l.key), onblur: () => room.point(null) },
       pathOf(l.test) && h('span', { class: 'path' }, pathOf(l.test)), h('span', { class: 'name' }, l.name), h('span', { class: 'meta' }, sign(room.stateOf(l) ?? 'no_record'), h('span', {}, `${l.repo.split('/')[1]}, ${plural(n, 'branch', 'branches')}, ${day.format(past.at(-1).t)}`)))); }));
@@ -169,7 +171,7 @@ function listPane() {
   };
   changed = (_, done) => done && fill(); fill();
   return [h('div', { class: 'filters' }, h('h2', { tabindex: '-1' }, 'All failures'), h('label', { class: 'search' }, 'Search', h('input', { type: 'search', value: state.q, placeholder: 'Test, error or branch', autocomplete: 'off', spellcheck: 'false', oninput: change('q') })),
-    pick('Repository', 'repo', [['', 'All'], ...repos.map((r) => [r, r])]), pick('Answer', 'answer', [['', 'All'], ...['seen_before', 'seen_unproven', 'main_broken'].map((v) => [v, SHORT[v]])])), !state.q && !state.repo && !state.answer && nextList(), count, rows].filter(Boolean);
+    pick('Repository', 'repo', [['', 'All'], ...repos.map((r) => [r, r])]), pick('Answer', 'answer', [['', 'All'], ...['seen_before', 'seen_unproven', 'main_broken'].map((v) => [v, SHORT[v]])])), first, count, rows].filter(Boolean);
 }
 /** The filters live in the address, so Back and a shared link show the same list. */
 const listLink = () => { const p = new URLSearchParams(['q', 'repo', 'answer'].filter((k) => state[k]).map((k) => [k, state[k]])); return `#/failures${p.size ? `?${p}` : ''}`; };
