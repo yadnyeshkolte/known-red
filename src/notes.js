@@ -45,16 +45,16 @@ export async function similarFixes(ledger, failure) {
   return { quality: r.match_quality ?? 'unknown', notes: r.match_quality === 'low' ? [] : notes.slice(0, 3) };
 }
 
-/** Searches that found little or nothing, from Meko's own log. Only Meko Cloud keeps one. */
+/** Searches that found nothing or only part of an answer, from Meko's own log. Only Meko Cloud keeps one. */
 export async function gaps(ledger) {
   if (!ledger.meko.can('selflearning_query_log', 'band')) return [];
   const rows = [];
   for (let page = 1; page <= 10; page++) {
-    const r = await ledger.askPlain('selflearning_query_log', { band: 'low', last: '30d', page });
+    const r = await ledger.askPlain('selflearning_query_log', { band: 'low,mid', last: '30d', page });
     rows.push(...r.rows);
     if (!r.has_more) break;
   }
-  return [...Map.groupBy(rows, (r) => r.query).values()].map((same) => ({ id: same[0].id, query: same[0].query, times: same.length }));
+  return [...Map.groupBy(rows, (r) => r.query).values()].map((same) => ({ id: same[0].id, query: same[0].query, band: same[0].band, times: same.length }));
 }
 
 /** Runs the searches again that asked for this same failure: line numbers and ports may differ, as everywhere else. Returns Meko's own before and after. */

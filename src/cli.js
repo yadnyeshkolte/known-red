@@ -20,7 +20,7 @@ const HELP = `known-red: was this CI failure already red somewhere else?
   known-red review                      approve or reject the causes that agents have found
   known-red log <id>                    print the saved log part of an earlier failure
   known-red next                        repeated failures without a known cause, counted in Postgres (--file reads a .jsonl file instead of Meko)
-  known-red gaps                        searches that found no fix note (Meko Cloud only)
+  known-red gaps                        searches that found no fix note, or only part of one (Meko Cloud only)
   known-red cause <file.json>           save causes that a person has already checked
   known-red import <file.json>          load failures saved earlier
   known-red serve                       open the dashboard on this computer (--port 4310)
@@ -107,7 +107,7 @@ const commands = {
   async gaps() {
     const list = await gaps(await open());
     if (!list.length) console.log('No weak searches in the last 30 days.');
-    for (const g of list) console.log(`${g.times}x  ${plain(g.query)}`);
+    for (const g of list) console.log(`${g.times}x  ${g.band === 'mid' ? 'partly answered' : 'found little '}  ${plain(g.query)}`);
   },
   async import() {
     const ledger = await open(); const have = new Set((await ledger.all()).failures.map((f) => f.rid));

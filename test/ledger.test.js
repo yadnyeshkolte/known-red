@@ -25,7 +25,7 @@ function fakeMeko({ cloud = true } = {}) {
   const started = new Map();
   const as = (user) => ({
     as, docs, opened, async upload(slot, bytes) { docs.set(slot.key, String(bytes)); },
-    shared, turns, get rows() { return rows; }, metaAsText: cloud, can: (tool, argument) => (argument === 'filters' ? !cloud : cloud),
+    shared, turns, weak, get rows() { return rows; }, metaAsText: cloud, can: (tool, argument) => (argument === 'filters' ? !cloud : cloud),
     async call(tool, a) {
       const own = (row) => row.user === user;
       if (tool === 'conversation_create') { assert.ok(!('conversation_id' in a), 'Meko Cloud refuses arguments it does not know'); const id = a.session_id ?? `c${++n}`; if ((started.get(id) ?? user) !== user) throw new Error(`conversation_create: Conversation ${id} not found`); started.set(id, user); return { id }; }
@@ -49,9 +49,9 @@ function fakeMeko({ cloud = true } = {}) {
       const hits = (q) => [...docs.values()].filter((d) => d.startsWith(`# ${q}`)).map((d) => ({ chunk_text: d }));
       if (tool === 'knowledgebase_upload_document') return { key: a.content_hash, already_uploaded: docs.has(a.content_hash) };
       if (tool === 'knowledgebase_document_status') return { state: 'completed' };
-      if (tool === 'context_search') { const found = [...hits(a.query), ...(cloud ? [] : shared.map((s) => ({ chunk_text: s.data })))]; if (!found.length) weak.push({ id: `w${++n}`, query: a.query }); return { results: { knowledge_base: found }, match_quality: found.length ? 'high' : 'low' }; }
-      if (tool === 'selflearning_query_log') { assert.ok(!('agent_id' in a), 'Meko Cloud refuses arguments it does not know'); return { rows: weak, has_more: false }; }
-      if (tool === 'selflearning_verify') return { before: { band: 'low' }, after: { band: hits(weak.find((w) => w.id === a.log_id).query).length ? 'high' : 'low' } };
+      if (tool === 'context_search') { const found = [...hits(a.query), ...(cloud ? [] : shared.map((s) => ({ chunk_text: s.data })))]; if (!found.length) weak.push({ id: `w${++n}`, query: a.query, band: 'low' }); return { results: { knowledge_base: found }, match_quality: found.length ? 'high' : 'low' }; }
+      if (tool === 'selflearning_query_log') { assert.ok(!('agent_id' in a), 'Meko Cloud refuses arguments it does not know'); return { rows: weak.filter((w) => a.band.split(',').includes(w.band)), has_more: false }; }
+      if (tool === 'selflearning_verify') return { before: { band: weak.find((w) => w.id === a.log_id).band }, after: { band: hits(weak.find((w) => w.id === a.log_id).query).length ? 'high' : 'low' } };
       if (tool === 'conversation_add_message') { assert.ok(!filed.has(a.conversation_id), 'Meko Cloud refuses messages in a conversation that memory_add started'); turns.push(a); return {}; }
       throw new Error(`unexpected ${tool}`);
     },
@@ -183,6 +183,14 @@ test('a rejected cause is never shown and leaves the list', async () => {
   await ledger.review((await ledger.proposals())[0], false);
   assert.equal((await ledger.proposals()).length, 0); assert.equal(meko.shared.length, 0);
   assert.doesNotMatch((await agent(ledger, 'codex', ['check_failure', asked]))[0], /clock/);
+});
+
+test('a search that found only part of an answer is run again too', async () => {
+  const meko = fakeMeko(); const ledger = await new Ledger(meko).open(); const cause = { ...f, text: 'It reads the clock twice.' };
+  meko.weak.push({ id: 'partly', query: question(f), band: 'mid' }, { id: 'fine', query: question(f), band: 'high' });
+  await saveNote(ledger, cause, { every: 1 });
+  assert.deepEqual((await gaps(ledger)).map((g) => [g.query, g.band, g.times]), [[question(f), 'mid', 1]], 'a strong match needs nothing');
+  assert.deepEqual(await replayGaps(ledger, cause), [{ query: question(f), before: 'mid', after: 'high' }]);
 });
 
 test('a search that found nothing is run again after the missing note is saved', async () => {

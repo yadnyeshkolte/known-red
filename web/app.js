@@ -3,6 +3,7 @@ import { asOf, decide, worst, sameFailure, keyOf } from './lib/match.js';
 import { parseLog } from './lib/parse.js';
 import { recordText, report } from './lib/report.js';
 import { board, sizeOf } from './board.js';
+import { insideMeko } from './inside.js';
 import { marksMissed, proof } from './proof.js';
 import { branches, day, h, num, plural, runOf, safeLink, shape, SHORT, sign } from './ui.js';
 
@@ -120,7 +121,7 @@ function failurePane(x) {
     h('section', { class: 'block' }, h('h3', {}, 'What an agent reads'), h('p', { class: 'quiet' }, 'Claude Code or Codex asks through one tool call and gets this text back, before it changes any code.'), text),
     cause && h('section', { class: 'block' }, h('h3', {}, 'Known cause'), h('p', {}, cause.text), cause.by && h('p', { class: 'quiet' }, `Found by ${cause.by}, approved by a person.`), safeLink(cause.pr) && h('p', {}, h('a', { href: cause.pr, target: '_blank', rel: 'noreferrer' }, 'Read the fix on GitHub'), cause.merged && `, merged ${day.format(new Date(cause.merged))}.`), cause.pr && !safeLink(cause.pr) && h('p', { class: 'quiet' }, `The fix was pull request ${cause.pr.split('/').pop()}. GitHub no longer shows this repo.`)),
     h('section', { class: 'block' }, h('h3', {}, 'The error that is matched'), h('pre', {}, f.error)),
-    h('section', { class: 'block' }, h('h3', {}, 'What Meko keeps about it'), h('p', {}, `${plural(all.length, 'record')}, one for each job that failed${proofs ? `, and ${plural(proofs, 'passing rerun')} as proof` : '. No rerun has passed, so there is no proof'}${logs ? `. ${plural(logs, 'log part')} saved as ${logs === 1 ? 'a file' : 'files'}, for when GitHub has deleted its own copy` : ''}. Every branch and every agent adds to the same case. The newest record:`), h('pre', {}, recordText(newest)))];
+    h('section', { class: 'block' }, h('h3', {}, 'What Meko keeps about it'), h('p', {}, `${plural(all.length, 'record')}, one for each job that failed${proofs ? `, and ${plural(proofs, 'passing rerun')} as proof` : '. No rerun has passed, so there is no proof'}${logs ? `. ${plural(logs, 'log part')} saved as ${logs === 1 ? 'a file' : 'files'}, for when GitHub has deleted its own copy` : ''}. Every branch and every agent adds to the same case. `, h('a', { href: '#/meko' }, 'See one case inside Meko'), '. The newest record:'), h('pre', {}, recordText(newest)))];
 }
 
 /** Every time this failure happened: what the memory could answer at that moment, and what the rerun then did. */
@@ -240,25 +241,25 @@ function tryPane() {
 }
 
 /* ---- what lies on the desk ---- */
-const TITLES = { shift: 'Known Red', failures: 'All failures, Known Red', failure: 'One failure, Known Red', try: 'Check a log, Known Red', proof: 'Does it work? Known Red' };
+const TITLES = { shift: 'Known Red', failures: 'All failures, Known Red', failure: 'One failure, Known Red', try: 'Check a log, Known Red', proof: 'Does it work? Known Red', inside: 'Inside Meko, Known Red' };
 let shown;
 function route() {
   const [path, query] = location.hash.split('?'); const [, page = '', id] = path.split('/');
-  const name = { try: 'try', proof: 'proof', failures: 'failures', f: 'failure' }[page] ?? (data.shift.length ? 'shift' : 'failures');
+  const name = { try: 'try', proof: 'proof', meko: 'inside', failures: 'failures', f: 'failure' }[page] ?? (data.shift.length ? 'shift' : 'failures');
   if (page === 'failures') { const p = new URLSearchParams(query); for (const k of ['q', 'repo', 'answer']) state[k] = p.get(k) ?? ''; }
   for (const a of document.querySelectorAll('[data-page]')) { if (a.dataset.page === name || (a.dataset.page === 'failures' && name === 'failure')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   const here = document.querySelector('[data-page][aria-current]'); if (here) here.parentElement.scrollLeft = here.offsetLeft - 60; // on a phone the menu is wider than the screen
   document.title = TITLES[name]; tip.hidden = true; const inside = desk.contains(document.activeElement); const opening = !shown; const moved = shown !== name || name === 'failure';
   changed = () => {}; room.dim(null); room.point(null); const keep = stay; stay = false; const x = id && byId.get(id);
   document.body.dataset.pane = desk.dataset.pane = name;
-  room.halt(); let wait = 0; stage.inert = name === 'proof' && !phone.matches;
+  room.halt(); let wait = 0; stage.inert = (name === 'proof' || name === 'inside') && !phone.matches;
   if (name === 'shift') {
     desk.replaceChildren(...shiftPane()); const c = shift.cases[shift.i];
     if (!c) room.ask(null); else { const how = shift.calls[shift.i] ? 'answer' : 'call'; const d = how === 'answer' && said(c); const answer = d && { verdict: d.verdict, earlier: d.earlier.map((r) => ({ branch: r.branch, t: Date.parse(r.at) })) }; if (opening && !still()) room.run(start, c.x.t, 2600, (p) => 1 - (1 - p) ** 2, () => room.ask(c.key, { how, answer })); else wait = room.ask(c.key, { how, t: c.x.t, answer }); if (how === 'call') wait = 0; }
   } else if (name === 'failure') {
     if (x && !keep) room.go(x.t + 1000); desk.replaceChildren(...failurePane(x).filter(Boolean)); wait = room.ask(x?.key ?? null);
   } else {
-    room.ask(null, { t: stop }); desk.replaceChildren(...{ failures: listPane, try: tryPane, proof: () => [h('a', { class: 'back shut', href: '#/' }, 'Back to the board'), proof(data)] }[name]());
+    room.ask(null, { t: stop }); desk.replaceChildren(...{ failures: listPane, try: tryPane, proof: () => [h('a', { class: 'back shut', href: '#/' }, 'Back to the board'), proof(data)], inside: () => [h('a', { class: 'back shut', href: '#/' }, 'Back to the board'), insideMeko(data)] }[name]());
   }
   const takes = desk.querySelector('.takes'); if (wait && takes && !phone.matches) { takes.classList.add('arrive'); takes.style.animationDelay = `${wait}ms`; } // the answer opens when the line on the board has reached it
   if (moved) { desk.scrollTop = 0; if (phone.matches && !opening) scrollTo(0, name === 'shift' ? 0 : desk.getBoundingClientRect().top + scrollY - 8); }

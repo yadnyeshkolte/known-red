@@ -119,14 +119,16 @@ Meko stays the memory. The tables can be dropped and filled again, and no answer
 
 ## How it uses Meko
 
+The page [Inside Meko](https://known-red.yadnyeshkolte.workers.dev/#/meko) follows one real failure through all of these, with pictures of our Meko dashboard.
+
 | Part of Meko | What it holds |
 |---|---|
 | **Datapack** | The history of failed checks. Approved causes reach everyone in it, and the owner and Maintainers also share every failure |
 | **Memory** | One record per failed test, and one per rerun result |
 | **Shared memory** | Approved causes with a link to the fix, and which agent found them, promoted so that everyone in the datapack has them |
-| **Artifacts** | The part of each CI log about the failed test. When no cause is known, the answer lists up to three from earlier failures, and `read_saved_log` opens them |
+| **Artifacts** | The part of a CI log about the failed test. When no cause is known, the answer lists up to three from earlier failures, and `read_saved_log` opens them |
 | **Knowledge base** | One short note for each approved cause. An agent that is investigating can look for fixes to similar failures. They are shown as ideas, never as a match |
-| **Self-learning** (Meko Cloud) | Every search for a fix note is scored. `gaps` lists the ones that found little. After a cause is approved, Meko runs the same search again and shows the match before and after |
+| **Self-learning** (Meko Cloud) | Every search for a fix note is scored. `gaps` lists the ones that found nothing or only part of an answer. After a cause is approved, Meko runs the same search again and shows the match before and after |
 | **Conversations and decision traces** | Every answer, with its reasoning and plan, filed under the failure it is about |
 
 Each distinct failure gets its own fixed conversation id. Meko's search ranks by likeness, and in a busy repo the lookalikes push the exact matches out: in our first version, 50 results held none of 20 matching records. Searching inside one case returned every record for all 40 failures we tried on Meko Cloud and all 109 on a local Meko. The code then checks each record again before it uses it.
@@ -134,9 +136,12 @@ Each distinct failure gets its own fixed conversation id. Meko's search ranks by
 **One real failure, from the first question to a proven cause** (30 December 2026). A containerd test had failed on 39 branches with "directory not empty".
 
 1. Codex asked about a red run. This test had been seen on 38 other branches, with no cause recorded. Another job in the run could not be read, so the answer for the whole run stayed "treat it as yours". Codex advised one rerun of this job.
-2. Claude Code looked into an older failure of the same test, without internet, and proposed a cause: the client does not wait for the server, which is still writing into the folder that the test deletes.
+2. Claude Code looked into an older failure of the same test, without internet. Its search for a fix found only a note about another problem, which Meko scored 0.52, a partial match. It read the code and proposed a cause: the client does not wait for the server, which is still writing into the folder that the test deletes.
 3. We tried that in a small test built from containerd's real code. Unchanged, it failed 353 times in 14,000 runs. With only that cause removed, it failed 0 times in 14,000.
 4. A person approved the cause. A new Codex session asked the same question and got it, marked "Found by claude-code, approved by a person".
+5. On 1 January, Meko ran Claude Code's search again and scored it 0.88, a strong match. The new note begins with this test's name and error, so that was expected: the missing note is there now. It is one search, and says nothing about search in general.
+
+![Meko's own chart of that search: 0.52 as asked, 0.88 when it was run again](web/inside/score.webp)
 
 A containerd developer had suggested the same cause in [a pull request](https://github.com/containerd/containerd/pull/13046) in March, which is still open. Neither agent opened it during these runs, but we cannot rule out that a model knew it from training. **Knowing the cause changed neither Codex's advice nor its repair**: [five runs with it and five without all stopped the failure](docs/RESULTS.md#does-a-shared-cause-help-with-the-repair).
 

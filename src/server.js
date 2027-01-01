@@ -13,7 +13,7 @@ import * as sql from './sql.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const LIB = new Set(['match.js', 'parse.js', 'report.js']); // the rules and the agent's text, shared with the browser
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp' };
 // The same rules for the local server and the public copy: only this site's own files may load, and no other site may frame it.
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" };
 const json = async (p) => JSON.parse(await readFile(join(ROOT, p), 'utf8'));
