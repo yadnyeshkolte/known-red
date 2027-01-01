@@ -27,6 +27,8 @@ function prepare() {
   stop = Date.parse(data.taken); start = items.length ? Math.floor(Math.min(...items.map((x) => x.t)) / 864e5) * 864e5 : stop - 30 * 864e5;
 }
 const lastPart = (test) => test.split(' > ').at(-1);
+/** A long name may break after a slash, so that no word is cut in two. */
+const softly = (t) => t.split(/(?<=\/)/).flatMap((p, i) => (i ? [h('wbr'), p] : [p]));
 const pathOf = (test) => { const cut = test.lastIndexOf(' > '); return cut > 0 ? test.slice(0, cut) : ''; };
 const causeOf = (f) => data.causes.find((c) => c.key === keyFor(f));
 /** What a branch that nobody has seen before would be told about this failure at one moment. */
@@ -75,7 +77,7 @@ function shiftPane() {
   if (!shift.cases.length) draw();
   if (shift.i >= shift.cases.length) return score();
   const c = shift.cases[shift.i]; const { f } = c.x; const call = shift.calls[shift.i]; const n = shift.cases.length;
-  const what = [h('p', { class: 'asked' }, `Red check ${shift.i + 1} of ${n}`), h('h2', {}, pathOf(f.test) && h('span', { class: 'path' }, pathOf(f.test)), h('span', { class: lastPart(f.test).length > 46 && 'much' }, lastPart(f.test))), h('p', { class: 'where' }, `${f.repo}, branch ${f.branch}, ${day.format(c.x.t)}`)];
+  const what = [h('p', { class: 'asked' }, `Red check ${shift.i + 1} of ${n}`), h('h2', {}, pathOf(f.test) && h('span', { class: 'path' }, pathOf(f.test)), h('span', { class: lastPart(f.test).length > 46 && 'much' }, ...softly(lastPart(f.test)))), h('p', { class: 'where' }, `${f.repo}, branch ${f.branch}, ${day.format(c.x.t)}`)];
   if (!call) {
     const answer = (truth) => () => { shift.calls[shift.i] = truth; route(); desk.querySelector('.outcome')?.focus({ preventScroll: true }); };
     return [h('section', { class: 'field takes call', 'data-verdict': 'call' }, what, h('pre', {}, f.error),
@@ -113,7 +115,7 @@ function failurePane(x) {
   };
   changed = (now, done) => fill(now, Boolean(done)); fill(room.now);
   const cause = causeOf(f); const proofs = all.filter((r) => r.outcome === 'passed_on_rerun').length; const logs = all.filter((r) => r.log).length; const newest = all.reduce((a, b) => (a.at > b.at ? a : b));
-  return [h('header', { class: 'what' }, h('a', { class: 'back', href: listLink() }, 'All failures'), h('h2', { tabindex: '-1' }, pathOf(f.test) && h('span', { class: 'path' }, pathOf(f.test)), h('span', { class: lastPart(f.test).length > 46 && 'much' }, lastPart(f.test))), h('p', {}, f.repo)), holder,
+  return [h('header', { class: 'what' }, h('a', { class: 'back', href: listLink() }, 'All failures'), h('h2', { tabindex: '-1' }, pathOf(f.test) && h('span', { class: 'path' }, pathOf(f.test)), h('span', { class: lastPart(f.test).length > 46 && 'much' }, ...softly(lastPart(f.test)))), h('p', {}, f.repo)), holder,
     history_(lamp, x),
     h('section', { class: 'block' }, h('h3', {}, 'What an agent reads'), h('p', { class: 'quiet' }, 'Claude Code or Codex asks through one tool call and gets this text back, before it changes any code.'), text),
     cause && h('section', { class: 'block' }, h('h3', {}, 'Known cause'), h('p', {}, cause.text), cause.by && h('p', { class: 'quiet' }, `Found by ${cause.by}, approved by a person.`), safeLink(cause.pr) && h('p', {}, h('a', { href: cause.pr, target: '_blank', rel: 'noreferrer' }, 'Read the fix on GitHub'), cause.merged && `, merged ${day.format(new Date(cause.merged))}.`), cause.pr && !safeLink(cause.pr) && h('p', { class: 'quiet' }, `The fix was pull request ${cause.pr.split('/').pop()}. GitHub no longer shows this repo.`)),
