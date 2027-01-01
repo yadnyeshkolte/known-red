@@ -29,9 +29,7 @@ If you have no time for Part 2, stop here and [send your feedback](#send-your-fe
 - runs its tests on **GitHub Actions**, and
 - uses Go, Ginkgo, Vitest, Jest, Node's own test runner, pytest or Python's unittest.
 
-**Your computer** needs Linux, or a Mac with Apple Silicon and macOS 14 or newer. Meko does not run on Windows.
-
-**Please use a public project.** Known Red saves part of each failed test's log in the Meko on your computer. Do not use an employer's or a client's project unless you are allowed to.
+**Please use a public project.** Known Red saves part of each failed test's log in your own Meko Cloud account, so it leaves your computer. Do not use an employer's or a client's project unless you are allowed to.
 
 It only reads from GitHub. It never changes your code, your branches or your runs.
 
@@ -43,21 +41,24 @@ Install the [GitHub CLI](https://cli.github.com), then:
 gh auth login
 ```
 
-### 2. Start Meko, the memory
+### 2. Connect Meko, the memory
 
-[Meko](https://github.com/yugabyte/meko) is open source. This runs its own installer, so read [their install notes](https://github.com/yugabyte/meko#install) first if you like.
+1. Make a free account on [Meko Cloud](https://cloud.mekodata.ai/signup). Your records go into your own account. We cannot see them.
+2. In Meko, open **Settings**, then **API Keys**, and create a key. It is shown only once.
+3. Put it in a file that git ignores:
 
 ```sh
-curl -fsSL https://mekodata.ai/install.sh | sh
-meko start
+cp .env.example .env      # then open .env and paste the key after MEKO_API_KEY=
 ```
 
-You need no Meko account and no API key. Every command below has `--local`, which keeps everything on your computer.
+The free plan has a lifetime limit on searches and saved records. This test uses a small part of it: one search for each different failed test you ask about, and one record for each failure it saves.
+
+**Meko on your own computer.** On 1 January 2027 Meko's installer and its GitHub page did not open, so we cannot offer that way to a new tester now. If you already have it, run `meko start` and add `--local` to every command below. Then nothing is saved outside your computer.
 
 ### 3. Teach it your project's recent failures
 
 ```sh
-node src/cli.js learn OWNER/REPO --local --days 14 --max 30
+node src/cli.js learn OWNER/REPO --days 14 --max 30
 ```
 
 It prints how many failures it saved. GitHub deletes old logs, so some runs may not be readable.
@@ -67,7 +68,7 @@ It prints how many failures it saved. GitHub deletes old logs, so some runs may 
 Open a failed run on GitHub, copy its link, and run:
 
 ```sh
-node src/cli.js check https://github.com/OWNER/REPO/actions/runs/NUMBER --local
+node src/cli.js check https://github.com/OWNER/REPO/actions/runs/NUMBER
 ```
 
 You get one of these answers:
@@ -84,22 +85,22 @@ You get one of these answers:
 
 ### 5. Optional
 
-- **After you rerun a failed job on GitHub:** `node src/cli.js rerun LINK --local` saves the result, so the next check has proof.
-- **See everything it saved:** `node src/cli.js serve --local`, then open http://127.0.0.1:4310
+- **After you rerun a failed job on GitHub:** `node src/cli.js rerun LINK` saves the result, so the next check has proof.
+- **See everything it saved:** `node src/cli.js serve`, then open http://127.0.0.1:4310
 - **Let a coding agent ask by itself (Claude Code):**
 
 ```sh
-claude mcp add known-red -- node "$PWD/src/cli.js" mcp --local
+claude mcp add known-red -- node "$PWD/src/cli.js" mcp
 ```
 
 ## If something goes wrong
 
 | You see | Do this |
 |---|---|
-| Cannot reach Meko on this computer | Run `meko start` |
-| Meko is not set up on this computer | Do step 2 |
+| MEKO_API_KEY is empty | Do step 2. The file must be called `.env` and be in the `known-red` folder |
+| Meko says there were too many requests | Wait a minute and run the command again |
+| Cannot reach Meko on this computer | You added `--local`. Leave it out, or run `meko start` |
 | The GitHub CLI (gh) is not installed | Do step 1 |
-| MEKO_API_KEY is empty | Add `--local` to the command |
 | Many runs "had no readable log" | The logs are too old, or your connection dropped. Try `--days 7` |
 | No failed test found in the log | The job failed for another reason, such as a build error, or it uses a test tool we cannot read yet. Please tell us which one |
 
@@ -125,11 +126,9 @@ Please write what you really think, good or bad.
 
 ```sh
 claude mcp remove known-red                 # only if you connected Claude Code
-meko-cli delete_datapack ci-failures        # deletes what Known Red saved
-meko stop
 ```
 
-`meko uninstall` removes Meko itself. Then delete the `known-red` folder.
+In the Meko portal, delete the datapack `ci-failures` and then the API key. Then delete the `known-red` folder. Your `.env` goes with it.
 
 ## Want to read the code?
 

@@ -38,7 +38,7 @@ It never says "ignore this". If no failed test can be found in a red job, the wh
 
 ## Try it
 
-Testing it for the first time? [DEVELOPER.md](DEVELOPER.md) goes through it step by step, needs no Meko account, and says how to send feedback.
+Testing it for the first time? [DEVELOPER.md](DEVELOPER.md) goes through it step by step and says how to send feedback. The first part needs no account.
 
 You need Node 22 or newer and the [GitHub CLI](https://cli.github.com), signed in. There is nothing to install.
 
@@ -51,7 +51,7 @@ npm run eval          # replays 39 real CI failures, needs no key
 Then connect Meko in one of two ways:
 
 - **Meko Cloud:** copy `.env.example` to `.env` and put your API key in it. In a team, one person runs Known Red first and shares the `ci-failures` datapack in Meko, with the Maintainer role. The others join it before their first check, or they get a separate one with the same name.
-- **Meko on your computer:** [install it](https://github.com/yugabyte/meko), start it, and add `--local` to each command.
+- **Meko on your computer:** if you already have it, start it and add `--local` to each command. On 1 January 2027 its installer and its GitHub page did not open, so a new setup needs Meko Cloud.
 
 ```sh
 node src/cli.js import data/failures.json    # 303 real failures from four public projects
@@ -175,6 +175,6 @@ So it pays off where the same failures keep coming back. In our data, 27 of the 
 - `src/check.js`, `src/github.js`: check a run, record a rerun, learn from a repo.
 - `src/report.js`: the text an agent receives. The dashboard shows this same text.
 - `src/cli.js`, `src/mcp.js`, `src/server.js`, `web/`: the three ways to use it.
-- `data/`: public failure records from [yugabyte/meko](https://github.com/yugabyte/meko), [vitejs/vite](https://github.com/vitejs/vite), [prometheus/prometheus](https://github.com/prometheus/prometheus) and [containerd/containerd](https://github.com/containerd/containerd). `eval/`: the December replay, the 39 cases and the live test.
+- `data/`: public failure records from yugabyte/meko, [vitejs/vite](https://github.com/vitejs/vite), [prometheus/prometheus](https://github.com/prometheus/prometheus) and [containerd/containerd](https://github.com/containerd/containerd). The Meko repo was public when we read it. Since 31 December 2026 GitHub answers "not found" for it, so links to its runs and pull requests do not open. It is 74 of the 3,826 failures and 17 of the 39 replayed cases. `eval/`: the December replay, the 39 cases and the live test.
 
 MIT licence. The font is [Archivo](https://github.com/Omnibus-Type/Archivo), under the SIL Open Font License (`web/fonts/OFL.txt`).

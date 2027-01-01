@@ -31,9 +31,10 @@ export const num = new Intl.NumberFormat('en-GB');
 export const plural = (n, one, many = `${one}s`) => `${num.format(n)} ${n === 1 ? one : many}`;
 export const percent = (a, b) => `${Math.round((a / b) * 100)}%`;
 export const runLink = (f) => (/^[\w.-]+\/[\w.-]+$/.test(f.repo) && /^[1-9]\d*$/.test(f.run) ? `https://github.com/${f.repo}/actions/runs/${f.run}` : null);
-export const safeLink = (u) => (/^https:\/\/github\.com\//.test(u ?? '') ? u : null);
+const GONE = 'yugabyte/meko'; // public when we read it. Since 31 December 2026 GitHub answers "not found"
+export const safeLink = (u) => (/^https:\/\/github\.com\//.test(u ?? '') && !u.startsWith(`https://github.com/${GONE}/`) ? u : null);
 export const rerunOf = (r) => ({ passed_on_rerun: r.firstRerun === 'failed' ? 'Red again, then a later rerun passed' : 'A rerun of the same commit passed', failed_again: 'A rerun failed again' }[r.outcome] ?? (r.firstRerun === 'failed' ? 'The rerun was red again' : 'No rerun recorded'));
 export const SHORT = { seen_before: 'Seen before', main_broken: 'Main is broken', seen_unproven: 'Not proven flaky', failed_again: 'Red again', no_record: 'No earlier record' };
 export const sign = (verdict, before) => h('span', { class: 'sign', 'data-verdict': verdict }, shape(verdict), h('span', { class: 'word' }, before, SHORT[verdict]));
-export const runOf = (f, text) => h('a', { href: runLink(f), target: '_blank', rel: 'noreferrer' }, text);
+export const runOf = (f, text) => f.repo === GONE ? h('span', { title: 'GitHub no longer shows this repo' }, text) : h('a', { href: runLink(f), target: '_blank', rel: 'noreferrer' }, text);
 export const branches = (rows) => new Set(rows.map((r) => r.branch)).size;
