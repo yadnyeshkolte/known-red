@@ -139,7 +139,7 @@ Each distinct failure gets its own fixed conversation id. Meko's search ranks by
 2. Claude Code looked into an older failure of the same test, without internet. Its search for a fix found only a note about another problem, which Meko scored 0.52, a partial match. It read the code and proposed a cause: the client does not wait for the server, which is still writing into the folder that the test deletes.
 3. We tried that in a small test built from containerd's real code. Unchanged, it failed 353 times in 14,000 runs. With only that cause removed, it failed 0 times in 14,000.
 4. A person approved the cause. A new Codex session asked the same question and got it, marked "Found by claude-code, approved by a person".
-5. On 1 January, Meko ran Claude Code's search again and scored it 0.88, a strong match. The new note begins with this test's name and error, so that was expected: the missing note is there now. It is one search, and says nothing about search in general.
+5. On 1 January we had Meko run Claude Code's search again, and it scored 0.88, a strong match. Known Red had skipped it, because it repeated only the searches that found almost nothing. That is fixed. The new note begins with this test's name and error, so that was expected: the missing note is there now. It is one search, and says nothing about search in general.
 
 ![Meko's own chart of that search: 0.52 as asked, 0.88 when it was run again](web/inside/score.webp)
 
