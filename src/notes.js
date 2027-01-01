@@ -54,7 +54,18 @@ export async function gaps(ledger) {
     rows.push(...r.rows);
     if (!r.has_more) break;
   }
-  return [...Map.groupBy(rows, (r) => r.query).values()].map((same) => ({ id: same[0].id, query: same[0].query, band: same[0].band, times: same.length }));
+  return [...Map.groupBy(rows, (r) => r.query).values()].map((same) => ({ id: same[0].id, query: same[0].query, band: same.some((r) => r.band === 'low') ? 'low' : same[0].band, times: same.length }));
+}
+
+/** The same list without the searches that found a strong match when Meko ran them again. */
+export async function openGaps(ledger) {
+  const list = await gaps(ledger); const closed = new Set();
+  for (let page = 1; list.length && page <= 10; page++) {
+    const r = await ledger.askPlain('selflearning_shortfalls', { todo_id: 'add_context', last: '30d', page });
+    for (const s of r.searches) if (s.latest_run?.band === 'high') closed.add(s.query);
+    if (!r.has_more) break;
+  }
+  return list.filter((g) => !closed.has(g.query));
 }
 
 /** Runs the searches again that asked for this same failure: line numbers and ports may differ, as everywhere else. Returns Meko's own before and after. */

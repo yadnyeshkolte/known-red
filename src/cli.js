@@ -7,7 +7,7 @@ import { settings, Meko } from './meko.js';
 import { Ledger, pool, toRecord } from './ledger.js';
 import { checkRun, recordRerun, learn, follow } from './check.js';
 import { report, summary } from './report.js';
-import { saveNote, replayGaps, gaps } from './notes.js';
+import { saveNote, replayGaps, openGaps } from './notes.js';
 import * as sql from './sql.js';
 
 const HELP = `known-red: was this CI failure already red somewhere else?
@@ -105,8 +105,8 @@ const commands = {
     await sql.load(failures, causes); console.log(sql.nextText(await sql.ask(sql.NEXT)).split('\n').map(plain).join('\n'));
   },
   async gaps() {
-    const list = await gaps(await open());
-    if (!list.length) console.log('No weak searches in the last 30 days.');
+    const list = await openGaps(await open());
+    if (!list.length) console.log('No open weak searches in the last 30 days.');
     for (const g of list) console.log(`${g.times}x  ${g.band === 'mid' ? 'partly answered' : 'found little '}  ${plain(g.query)}`);
   },
   async import() {

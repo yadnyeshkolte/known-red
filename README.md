@@ -128,7 +128,7 @@ The page [Inside Meko](https://known-red.yadnyeshkolte.workers.dev/#/meko) follo
 | **Shared memory** | Approved causes with a link to the fix, and which agent found them, promoted so that everyone in the datapack has them |
 | **Artifacts** | The part of a CI log about the failed test. When no cause is known, the answer lists up to three from earlier failures, and `read_saved_log` opens them |
 | **Knowledge base** | One short note for each approved cause. An agent that is investigating can look for fixes to similar failures. They are shown as ideas, never as a match |
-| **Self-learning** (Meko Cloud) | Every search for a fix note is scored. `gaps` lists the ones that found nothing or only part of an answer. After a cause is approved, Meko runs the same search again and shows the match before and after |
+| **Self-learning** (Meko Cloud) | Every search for a fix note is scored. `gaps` lists the ones that found nothing or only part of an answer, until a new run finds a strong match. After a cause is approved, Meko runs the same search again and shows the match before and after |
 | **Conversations and decision traces** | Every answer, with its reasoning and plan, filed under the failure it is about |
 
 Each distinct failure gets its own fixed conversation id. Meko's search ranks by likeness, and in a busy repo the lookalikes push the exact matches out: in our first version, 50 results held none of 20 matching records. Searching inside one case returned every record for all 40 failures we tried on Meko Cloud and all 109 on a local Meko. The code then checks each record again before it uses it.

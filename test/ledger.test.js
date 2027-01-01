@@ -7,7 +7,7 @@ import { explained, firstRerunOf } from '../src/github.js';
 import { checkFailure, remember, save } from '../src/check.js';
 import { mcp } from '../src/mcp.js';
 import { report } from '../src/report.js';
-import { saveNote, similarFixes, gaps, replayGaps, question } from '../src/notes.js';
+import { saveNote, similarFixes, gaps, openGaps, replayGaps, question } from '../src/notes.js';
 
 /**
  * Stands in for Meko and copies what the real one was seen to do: search is loose, rows carry the member's email,
@@ -51,6 +51,8 @@ function fakeMeko({ cloud = true } = {}) {
       if (tool === 'knowledgebase_document_status') return { state: 'completed' };
       if (tool === 'context_search') { const found = [...hits(a.query), ...(cloud ? [] : shared.map((s) => ({ chunk_text: s.data })))]; if (!found.length) weak.push({ id: `w${++n}`, query: a.query, band: 'low' }); return { results: { knowledge_base: found }, match_quality: found.length ? 'high' : 'low' }; }
       if (tool === 'selflearning_query_log') { assert.ok(!('agent_id' in a), 'Meko Cloud refuses arguments it does not know'); return { rows: weak.filter((w) => a.band.split(',').includes(w.band)), has_more: false }; }
+      if (tool === 'selflearning_shortfalls') return { searches: weak.map((w) => ({ query: w.query, latest_run: w.ran ? { band: w.ran } : null })), has_more: false };
+      if (tool === 'selflearning_verify') weak.find((w) => w.id === a.log_id).ran = hits(weak.find((w) => w.id === a.log_id).query).length ? 'high' : 'low';
       if (tool === 'selflearning_verify') return { before: { band: weak.find((w) => w.id === a.log_id).band }, after: { band: hits(weak.find((w) => w.id === a.log_id).query).length ? 'high' : 'low' } };
       if (tool === 'conversation_add_message') { assert.ok(!filed.has(a.conversation_id), 'Meko Cloud refuses messages in a conversation that memory_add started'); turns.push(a); return {}; }
       throw new Error(`unexpected ${tool}`);
@@ -191,6 +193,9 @@ test('a search that found only part of an answer is run again too', async () => 
   await saveNote(ledger, cause, { every: 1 });
   assert.deepEqual((await gaps(ledger)).map((g) => [g.query, g.band, g.times]), [[question(f), 'mid', 1]], 'a strong match needs nothing');
   assert.deepEqual(await replayGaps(ledger, cause), [{ query: question(f), before: 'mid', after: 'high' }]);
+  assert.deepEqual(await openGaps(ledger), [], 'a closed gap leaves the list');
+  meko.weak.push({ id: 'again', query: 'TestB: boom', band: 'mid' }, { id: 'worse', query: 'TestB: boom', band: 'low' });
+  assert.deepEqual((await openGaps(ledger)).map((g) => [g.query, g.band, g.times]), [['TestB: boom', 'low', 2]], 'the worst grade counts');
 });
 
 test('a search that found nothing is run again after the missing note is saved', async () => {
