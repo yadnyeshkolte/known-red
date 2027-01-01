@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { copyRows, loadScript, psql, ask, nextText, ready, NEXT } from '../src/sql.js';
+import { copyRows, loadScript, psql, ask, nextText, ready, savedCauses, NEXT } from '../src/sql.js';
 import { mcp } from '../src/mcp.js';
 import { toExplain } from '../src/server.js';
 
@@ -41,4 +41,8 @@ test('mcp offers the list only when a Postgres is set', async () => {
 test('a Postgres that does not answer never stops the page from being built', async () => {
   const all = { failures: [], causes: [] }; assert.equal(await toExplain(all, { ready: () => false }), null);
   const log = console.error; console.error = () => {}; try { assert.equal(await toExplain(all, { ready: () => true, load: async () => { throw new Error('no'); } }), null); } finally { console.error = log; }
+});
+
+test('the public history file brings its approved causes along', () => {
+  const causes = savedCauses('data/history.jsonl'); assert.ok(causes.length >= 9); assert.ok(causes.every((c) => /^kr[0-9a-f]{16}$/.test(c.key) && c.text)); assert.deepEqual(savedCauses('src/sql.js'), []);
 });

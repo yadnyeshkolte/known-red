@@ -101,7 +101,7 @@ const commands = {
   },
   async next() {
     if (!sql.ready()) await sql.psql(''); // says what is missing before the slow read
-    const { failures, causes } = opt.file ? { failures: readFileSync(opt.file, 'utf8').trim().split('\n').map((l) => toRecord(JSON.parse(l))), causes: [] } : await (await open()).all();
+    const { failures, causes } = opt.file ? { failures: readFileSync(opt.file, 'utf8').trim().split('\n').map((l) => toRecord(JSON.parse(l))), causes: sql.savedCauses(opt.file) } : await (await open()).all();
     await sql.load(failures, causes); console.log(sql.nextText(await sql.ask(sql.NEXT)).split('\n').map(plain).join('\n'));
   },
   async gaps() {

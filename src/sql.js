@@ -1,6 +1,9 @@
 // Counts over the whole history, in Postgres. Meko stays the memory: these tables are a copy that can be dropped and filled again at any time.
 // No answer to an agent's red check depends on them. Runs `psql`, so there is no driver to install. The login comes from PGHOST, PGUSER, PGPASSWORD and PGDATABASE.
 import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { keyOf } from './match.js';
 
 const FAILURE = ['rid', 'key', 'repo', 'test', 'error', 'branch', 'sha', 'run', 'job', 'at', 'outcome'];
 const CAUSE = ['key', 'text', 'by', 'at'];
@@ -58,13 +61,19 @@ export const engine = (env = process.env) => (/yugabyte/i.test(env.PGHOST ?? '')
 export function psql(script, { run = spawn, env = process.env } = {}) {
   if (!ready(env)) throw new Error('No Postgres is set. Put PGHOST, PGUSER, PGPASSWORD and PGDATABASE in .env. Everything else works without it.');
   return new Promise((done, fail) => {
-    const p = run('psql', ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { env: { ...env, PGCONNECT_TIMEOUT: '20', PGCLIENTENCODING: 'UTF8', PGOPTIONS: '-c client_min_messages=warning' } });
+    const p = run('psql', ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { env: { ...env, PGCONNECT_TIMEOUT: '6', PGCLIENTENCODING: 'UTF8', PGOPTIONS: '-c client_min_messages=warning' } });
     let out = ''; let err = '';
     p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; }); p.stdin.on('error', () => {}); // psql may stop before it has read everything
     p.on('error', (e) => fail(e.code === 'ENOENT' ? new Error('psql is not installed. It comes with PostgreSQL.') : e));
     p.on('close', (code) => (code ? fail(new Error(`Postgres: ${err.trim().split('\n')[0] || `psql stopped with code ${code}`}`)) : done(out)));
     p.stdin.end(script);
   });
+}
+
+/** A history file brings its causes along in a causes.json beside it, so the list leaves those failures out too. */
+export function savedCauses(file) {
+  const path = join(dirname(file), 'causes.json');
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).map((c) => ({ ...c, key: keyOf(c), at: c.merged })) : [];
 }
 
 export const load = (failures, causes, opts) => psql(loadScript(failures, causes), opts);
