@@ -287,6 +287,22 @@ function connectionErrors(lines, at = new Map()) {
   return new Map();
 }
 
+const LEFT = /^rm: cannot remove '([^']+)': (Device or resource busy|Directory not empty)$/;
+/**
+ * A Ginkgo job that went red although every test passed, because deleting its temp folder failed afterwards. Strict on purpose: the suite says "0 Failed" and "PASS",
+ * nothing but "cannot remove" stands between that and the end of the job, and only the two problems that mean "something still uses it". Other programs are not known yet.
+ */
+function cleanupErrors(lines, at = new Map()) {
+  const stop = lines.findIndex((l) => /^Process completed with exit code [1-9]/.test(l)); let i = stop;
+  while (i > 0 && (LEFT.test(lines[i - 1]) || !lines[i - 1].trim())) i--;
+  while (i < stop && !lines[i].trim()) i++;
+  const done = lines.slice(0, Math.max(0, i)).findLastIndex((l) => l.trim());
+  if (stop < 0 || i >= stop || lines[done] !== 'PASS' || !lines.slice(Math.max(0, done - 12), done).some((l) => /^SUCCESS! -- \d+ Passed \| 0 Failed\b/.test(l))) return new Map();
+  if (lines.slice(0, stop).some((l) => /^FAIL! -- |^Test Suite Failed|^FAIL\b/.test(l))) return new Map(); // another suite of this job failed
+  const [, path, problem] = lines[i].match(LEFT); const name = 'Cleanup after the tests passed'; at.set(name, i);
+  return new Map([[name, tidy(`cannot remove ${path.replace(/^.*\/tmp\.\w+\//, '').replace(/^\//, '')}: ${problem}`)]]);
+}
+
 /** @returns {{test:string,error:string}[]} parent Go tests are dropped when a subtest failed. */
 export function parseLog(log) {
   const lines = clean(log);
@@ -294,7 +310,7 @@ export function parseLog(log) {
   const names = [...go.keys()];
   for (const n of names) if (SKIP.has(n) || names.some((k) => k.startsWith(`${n}/`))) go.delete(n);
   const tests = [...go, ...specs, ...vitestErrors(lines), ...vitestLoose(lines), ...jestErrors(lines), ...nodeErrors(lines), ...pytestErrors(lines), ...unittestErrors(lines)];
-  return (tests.length ? tests : [...connectionErrors(lines)]).map(([test, error]) => ({ test, error }));
+  return (tests.length ? tests : [...connectionErrors(lines), ...cleanupErrors(lines)]).map(([test, error]) => ({ test, error }));
 }
 
 const PART = 24_000; // characters. Long enough for every real case we looked at, short enough for an agent to read
@@ -341,7 +357,7 @@ function blockEnd(lines, start) {
 /** The part of the log that belongs to each failed test, so the next agent does not have to search a log of many megabytes. @returns {Map<string,string>} */
 export function logParts(log, tests) {
   const lines = clean(log); const go = goParts(lines, new Set(tests)); const at = new Map();
-  for (const read of [ginkgoErrors, vitestErrors, vitestLoose, jestErrors, nodeErrors, unittestErrors, connectionErrors]) read(lines, at);
+  for (const read of [ginkgoErrors, vitestErrors, vitestLoose, jestErrors, nodeErrors, unittestErrors, connectionErrors, cleanupErrors]) read(lines, at);
   const block = (t) => { const i = at.get(t) ?? pytestStart(lines, t); return i < 0 ? [] : lines.slice(i, blockEnd(lines, i)); };
   return new Map(tests.map((t) => [t, fit(go.get(t) ?? block(t))]));
 }

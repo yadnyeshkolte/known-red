@@ -141,6 +141,16 @@ function history_(lamp, x) {
 }
 
 /* ---- all failures ---- */
+/** Repeats without a cause, counted in Postgres when this copy was made. */
+function nextList() {
+  const list = (data.next?.rows ?? []).filter((r) => lamps.has(r.key)); if (!list.length) return null;
+  const rows = h('ol', { class: 'next' }); const row = (r) => { const l = lamps.get(r.key); return h('li', {}, h('a', { href: `#/f/${l.list.at(-1).id}`, onpointerenter: () => room.point(l.key), onpointerleave: () => room.point(null), onfocus: () => room.point(l.key), onblur: () => room.point(null) },
+    h('strong', {}, num.format(r.lately)), h('span', { class: 'name' }, l.name), h('span', { class: 'meta' }, `${l.repo.split('/')[1]}, ${plural(r.branches, 'branch', 'branches')} since ${day.format(new Date(r.first))}`))); };
+  rows.append(...list.slice(0, 3).map(row));
+  return h('section', { class: 'block tofix' }, h('h3', {}, 'Look into these first'), h('p', { class: 'quiet' }, 'They keep coming back, and no cause is saved. The number is how many branches they hit in the last two weeks of this history.'), rows,
+    list.length > 3 && h('button', { type: 'button', class: 'second all', onclick: (e) => { rows.append(...list.slice(3).map(row)); e.target.remove(); rows.children[3].querySelector('a').focus({ preventScroll: true }); } }, `Show all ${list.length}`),
+    h('details', {}, h('summary', {}, 'The SQL that made this list'), h('p', { class: 'quiet' }, `The ${num.format(data.next.of)} records come from Meko and are counted in Postgres, on ${data.next.engine}. Agents can ask for the same list.`), h('pre', {}, data.next.sql)));
+}
 function listPane() {
   const repos = [...new Set(items.map((x) => x.f.repo))].sort(); const count = h('p', { class: 'count', role: 'status' }); const rows = h('ul', { class: 'rows' });
   const change = (key) => (e) => { state[key] = e.target.value; state.rows = 100; fill(); history.replaceState(null, '', listLink()); };
@@ -157,7 +167,7 @@ function listPane() {
   };
   changed = (_, done) => done && fill(); fill();
   return [h('div', { class: 'filters' }, h('h2', { tabindex: '-1' }, 'All failures'), h('label', { class: 'search' }, 'Search', h('input', { type: 'search', value: state.q, placeholder: 'Test, error or branch', autocomplete: 'off', spellcheck: 'false', oninput: change('q') })),
-    pick('Repository', 'repo', [['', 'All'], ...repos.map((r) => [r, r])]), pick('Answer', 'answer', [['', 'All'], ...['seen_before', 'seen_unproven', 'main_broken'].map((v) => [v, SHORT[v]])])), count, rows];
+    pick('Repository', 'repo', [['', 'All'], ...repos.map((r) => [r, r])]), pick('Answer', 'answer', [['', 'All'], ...['seen_before', 'seen_unproven', 'main_broken'].map((v) => [v, SHORT[v]])])), !state.q && !state.repo && !state.answer && nextList(), count, rows];
 }
 /** The filters live in the address, so Back and a shared link show the same list. */
 const listLink = () => { const p = new URLSearchParams(['q', 'repo', 'answer'].filter((k) => state[k]).map((k) => [k, state[k]])); return `#/failures${p.size ? `?${p}` : ''}`; };
@@ -251,7 +261,7 @@ function route() {
   if (inside && moved && !desk.contains(document.activeElement)) (desk.querySelector('h2') ?? desk).focus({ preventScroll: true });
   shown = name; room.redraw();
 }
-const FORM = 3; // the form of data.json that this page can read, the same number as in src/server.js
+const FORM = 4; // the form of data.json that this page can read, the same number as in src/server.js
 /** Tries again when the connection drops, and in the minute after an update, when the old data can still come with the new page. */
 async function load(tries = 0, again = false) {
   let found;

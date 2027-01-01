@@ -9,6 +9,7 @@ import { sums } from '../eval/codex.js';
 import { december } from '../eval/december.js';
 import { idOf } from '../eval/live.js';
 import { judged, lifeOf } from './lives.js';
+import * as sql from './sql.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const LIB = new Set(['match.js', 'parse.js', 'report.js']); // the rules and the agent's text, shared with the browser
@@ -26,6 +27,12 @@ export async function blindTest(get = fetch) {
   } catch { return null; }
 }
 
+/** The repeats that nobody has explained, counted in Postgres. Without one the page leaves the list out. */
+export async function toExplain(all, db = sql) {
+  if (!db.ready()) return null;
+  try { await db.load(all.failures, all.causes); return { rows: await db.ask(db.NEXT), of: all.failures.length, sql: db.NEXT, engine: db.engine() }; } catch (e) { console.error(`The list of unexplained failures is left out. ${e.message}`); return null; }
+}
+
 export async function snapshot(ledger, live) {
   const [all, blind] = await Promise.all([ledger.all(), /Meko/.test(ledger.engine) ? blindTest() : null]); const { causes } = all;
   const failures = all.failures.map(({ kind, rid, ...f }) => f); // the page needs neither, and there are thousands
@@ -33,7 +40,7 @@ export async function snapshot(ledger, live) {
   const cases = await json('eval/cases.json'); const taken = new Date();
   const test = replay(await json('data/failures.json'), cases).map(({ truth, verdict }) => ({ truth, verdict }));
   const lives = Object.fromEntries([...Map.groupBy(failures, (f) => f.key)].map(([key, list]) => [key, lifeOf(list, +taken)]));
-  return { form: 3, live, engine: ledger.engine, taken: taken.toISOString(), failures, causes, lives, shift: judged(failures, cases), test, agents, december: december(), blind };
+  return { form: 4, live, engine: ledger.engine, taken: taken.toISOString(), failures, causes, lives, shift: judged(failures, cases), test, agents, december: december(), blind, next: await toExplain(all) };
 }
 
 export async function build(ledger) {

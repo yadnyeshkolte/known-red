@@ -8,6 +8,7 @@ import { Ledger, pool, toRecord } from './ledger.js';
 import { checkRun, recordRerun, learn, follow } from './check.js';
 import { report, summary } from './report.js';
 import { saveNote, replayGaps, gaps } from './notes.js';
+import * as sql from './sql.js';
 
 const HELP = `known-red: was this CI failure already red somewhere else?
 
@@ -18,6 +19,7 @@ const HELP = `known-red: was this CI failure already red somewhere else?
   known-red learn <owner/repo>          read a repo's recent failures (--days 14, --max 60)
   known-red review                      approve or reject the causes that agents have found
   known-red log <id>                    print the saved log part of an earlier failure
+  known-red next                        repeated failures without a known cause, counted in Postgres (--file reads a .jsonl file instead of Meko)
   known-red gaps                        searches that found no fix note (Meko Cloud only)
   known-red cause <file.json>           save causes that a person has already checked
   known-red import <file.json>          load failures saved earlier
@@ -32,7 +34,7 @@ const { values: opt, positionals: [command, target, extra] } = parseArgs({
   allowPositionals: true,
   options: {
     local: { type: 'boolean', default: false }, pack: { type: 'string', default: 'ci-failures' }, help: { type: 'boolean', short: 'h' }, rerun: { type: 'boolean', default: false },
-    port: { type: 'string', default: '4310' }, days: { type: 'string', default: '14' }, max: { type: 'string', default: '60' },
+    port: { type: 'string', default: '4310' }, days: { type: 'string', default: '14' }, max: { type: 'string', default: '60' }, file: { type: 'string' },
   },
 });
 
@@ -44,7 +46,7 @@ const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
 async function open() {
   const s = settings({ local: opt.local });
-  const ledger = await new Ledger(await new Meko({ ...s, patient: ['build', 'serve', 'follow', 'learn', 'import', 'cause', 'review'].includes(process.argv[2]) ? 5 : 0 }).connect(), { name: opt.pack }).open();
+  const ledger = await new Ledger(await new Meko({ ...s, patient: ['build', 'serve', 'follow', 'learn', 'import', 'cause', 'review', 'next'].includes(process.argv[2]) ? 5 : 0 }).connect(), { name: opt.pack }).open();
   ledger.engine = s.isLocal ? 'Meko on this computer' : 'Meko Cloud';
   return ledger;
 }
@@ -96,6 +98,11 @@ const commands = {
         for (const g of await replayGaps(ledger, p)) console.log(`Meko ran an earlier weak search again. Match before: ${g.before}, now: ${g.after}.`);
       }
     } finally { ask.close(); }
+  },
+  async next() {
+    if (!sql.ready()) await sql.psql(''); // says what is missing before the slow read
+    const { failures, causes } = opt.file ? { failures: readFileSync(opt.file, 'utf8').trim().split('\n').map((l) => toRecord(JSON.parse(l))), causes: [] } : await (await open()).all();
+    await sql.load(failures, causes); console.log(sql.nextText(await sql.ask(sql.NEXT)).split('\n').map(plain).join('\n'));
   },
   async gaps() {
     const list = await gaps(await open());

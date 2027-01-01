@@ -82,6 +82,12 @@ const ON_CONNECTION = {
   main_broken: { title: 'Main cannot reach this server either', advice: 'The server is outside this repo. Wait until it answers, then rerun once. If it is red again, read the log.' },
   seen_unproven: { title: 'Seen on other branches, no rerun has passed yet', advice: 'Check that the address in your change is right. If you did not touch it, wait and rerun once.' },
 };
+// The same verdicts when every test passed and only the cleanup after them failed (see cleanupErrors in parse.js).
+export const isCleanup = (test) => test === 'Cleanup after the tests passed';
+const ON_CLEANUP = {
+  main_broken: { title: 'The same cleanup fails on main too' },
+  seen_unproven: { title: 'The same cleanup failed on other branches, no rerun has passed yet', advice: 'Check whether your change touches how this job starts or stops things. If it does not, rerun once. If it is red again, read the log.' },
+};
 // From the answer that explains least to the one that explains most. A run is only as excusable as its worst test.
 const ORDER = ['failed_again', 'no_record', 'seen_unproven', 'main_broken', 'seen_before'];
 
@@ -109,12 +115,14 @@ export function decide(failure, records) {
   // An earlier failure on the same branch may be the author's own break. On main it is not: it was there before this commit.
   const onMain = !elsewhere.length && isMain(failure.branch);
   const earlier = onMain ? before : elsewhere;
-  const outside = isConnection(failure.test); const what = outside ? 'this connection problem' : 'this test and this error'; const again = outside ? 'The same connection failed the same way' : 'The same test failed with the same error';
+  const outside = isConnection(failure.test); const cleanup = isCleanup(failure.test);
+  const what = outside ? 'this connection problem' : cleanup ? 'this cleanup problem' : 'this test and this error';
+  const again = outside ? 'The same connection failed the same way' : cleanup ? 'The tests passed, and the same cleanup failed' : 'The same test failed with the same error';
   const first = firstReruns(earlier);
   const branches = new Set(earlier.map((r) => r.branch)).size;
   const commits = new Set(earlier.map((r) => r.sha)).size;
   const where = onMain ? `${commits} earlier ${commits === 1 ? 'commit' : 'commits'} on main` : `${branches} other ${branches === 1 ? 'branch' : 'branches'}`;
-  const done = (verdict, reason) => ({ verdict, reason, first, ...VERDICTS[verdict], ...(onMain && ON_MAIN[verdict]), ...(outside && ON_CONNECTION[verdict]), earlier, ignored: records.length - all.length });
+  const done = (verdict, reason) => ({ verdict, reason, first, ...VERDICTS[verdict], ...(onMain && ON_MAIN[verdict]), ...(outside && ON_CONNECTION[verdict]), ...(cleanup && ON_CLEANUP[verdict]), earlier, ignored: records.length - all.length });
 
   if ((failure.attempt ?? 1) > 1) return done('failed_again', `This is attempt ${failure.attempt} on the same commit and the test still fails.${earlier.length ? ` It also failed this way on ${where}.${firstText(first)}` : ''}`);
   if (!normalise(failure.error)) return done('no_record', 'The log has no error text for this test, so it cannot be matched exactly.');

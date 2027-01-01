@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLog, logParts, isStatusJob } from '../src/parse.js';
+import { keyOf } from '../src/match.js';
 
 const T = '2026-12-24T05:49:04.1234567Z ';
 const log = (...l) => l.map((x) => T + x).join('\n');
@@ -252,4 +253,33 @@ test('node: a file that crashed has no error text, so two different crashes neve
   assert.deepEqual(parseLog(log(...tap(1, 'test/a.test.js', AT, "error: 'test failed'"))).map((f) => f.error), ['']);
   const spec = parseLog(log('✖ failing tests:', '', 'test at test/a.test.js:1:1', '✖ test/a.test.js (32.7ms)', "  'test failed'"));
   assert.deepEqual(spec, [{ test: 'test/a.test.js > test/a.test.js', error: '' }]); // still counted as a failure
+});
+
+const TMP = '/home/runner/work/containerd/containerd/tmp.'; const ID = '9e0f8f3a1b2c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6';
+const busy = (tmp, id, rest = 'state/io.containerd.grpc.v1.cri/sandboxes', last = '/shm') => `rm: cannot remove '${TMP}${tmp}/${rest}/${id}${last}': Device or resource busy`;
+const suite = (...end) => ['Ran 102 of 169 Specs in 396.879 seconds', 'SUCCESS! -- 102 Passed | 0 Failed | 0 Pending | 67 Skipped', '', 'Ginkgo ran 1 suite in 6m36.910437101s', 'Test Suite Passed', 'PASS', ...end, '##[error]Process completed with exit code 1.'].map((l) => `2027-01-01T05:05:20.3384214Z ${l}`).join('\n');
+
+test('a job whose tests all passed and whose cleanup then failed is named, and random names do not matter', () => {
+  const a = parseLog(suite(busy('9Zo5CHh8s4', ID), busy('9Zo5CHh8s4', ID, 'state/io.containerd.runtime.v2.task/k8s.io', '/rootfs'))); const b = parseLog(suite(busy('SR7dVtpsc3', ID.replace('9e0f', 'fe69'))));
+  assert.deepEqual(a, [{ test: 'Cleanup after the tests passed', error: `cannot remove state/io.containerd.grpc.v1.cri/sandboxes/${ID}/shm: Device or resource busy` }]);
+  assert.equal(keyOf({ repo: 'o/r', ...a[0] }), keyOf({ repo: 'o/r', ...b[0] }));
+  const other = parseLog(suite(busy('SR7dVtpsc3', ID, 'state/io.containerd.runtime.v2.task/k8s.io', '/rootfs'))); // something else was left behind
+  assert.notEqual(keyOf({ repo: 'o/r', ...a[0] }), keyOf({ repo: 'o/r', ...other[0] }));
+});
+
+test('a cleanup problem never hides a failed test or another error', () => {
+  const bad = busy('9Zo5CHh8s4', ID);
+  assert.deepEqual(parseLog(suite(bad).replace('SUCCESS! -- 102 Passed | 0 Failed', 'FAIL! -- 101 Passed | 1 Failed').replace('Test Suite Passed', 'Test Suite Failed').replace('Z PASS', 'Z FAIL')), []);
+  assert.deepEqual(parseLog(suite(bad).replace('102 Passed | 0 Failed', '101 Passed | 1 Failed')), []);
+  assert.deepEqual(parseLog(suite('make: *** [Makefile:12: lint] Error 1', bad)), []); // something else went wrong before the cleanup
+  assert.deepEqual(parseLog(suite(bad, 'panic: runtime error')), []); // and after it
+  assert.deepEqual(parseLog(suite()), []);
+  assert.deepEqual(parseLog(suite(bad).replace('SUCCESS! -- 102 Passed | 0 Failed | 0 Pending | 67 Skipped', '')), []); // no word that the tests passed
+  assert.deepEqual(parseLog(suite(`--- FAIL: TestReal (0.06s)`, `    real_test.go:12: what went wrong`, 'FAIL', bad)).map((t) => t.test), ['TestReal']);
+  assert.deepEqual(parseLog(suite(bad).replace('Ran 102 of', 'FAIL! -- 3 Passed | 2 Failed | 0 Pending | 0 Skipped\n2027-01-01T05:05:20Z Ran 102 of')), []); // another suite failed earlier
+  assert.deepEqual(parseLog(suite("rm: cannot remove '/home/runner/work/o/r/build/out': No such file or directory")), []); // a wrong path in a script is the author's
+});
+
+test('the saved log part of a cleanup failure holds what was left behind', () => {
+  const log = suite(busy('9Zo5CHh8s4', ID)); assert.match(logParts(log, ['Cleanup after the tests passed']).get('Cleanup after the tests passed'), /cannot remove .*shm/);
 });

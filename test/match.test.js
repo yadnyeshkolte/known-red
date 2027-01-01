@@ -138,3 +138,12 @@ test('the memory as it was: a red first rerun is known before the later pass', (
   const seen = (h) => asOf([r], `2026-12-01T${h}:30:00Z`).map((x) => [x.outcome, x.firstRerun])[0];
   assert.deepEqual([seen(10), seen(11), seen(12)], [['none', undefined], ['none', 'failed'], ['passed_on_rerun', 'failed']]);
 });
+
+test('a failed cleanup follows the same rules and says that the tests passed', () => {
+  const c = { repo: 'o/r', test: 'Cleanup after the tests passed', error: 'cannot remove state/sandboxes/shm: Device or resource busy' }; const at = (d) => `2026-12-0${d}T00:00:00Z`;
+  const mine = { ...c, branch: 'mine', sha: 'ffffffffff', at: at(5), attempt: 1 };
+  const red = { ...c, branch: 'one', sha: 'aaaaaaaaaa', at: at(4), outcome: 'none' };
+  const d = decide(mine, [red]); assert.equal(d.verdict, 'seen_unproven'); assert.match(d.reason, /^The tests passed, and the same cleanup failed on 1 other branch/); assert.match(d.advice, /rerun once/); assert.doesNotMatch(d.advice, /ignore/i);
+  assert.equal(decide(mine, [{ ...red, outcome: 'passed_on_rerun' }]).verdict, 'seen_before');
+  assert.equal(decide(mine, [{ ...red, branch: 'mine' }]).verdict, 'no_record');
+});

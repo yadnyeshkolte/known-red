@@ -105,6 +105,16 @@ Any MCP client works. The tools are `check_failed_run`, `check_failure`, `record
 
 The agent tools cannot approve a finding. `record_cause` only saves a proposal. A person approves it with `node src/cli.js review`, which refuses to run without a terminal. That stops mistakes, not an agent that has a terminal of its own and sets out to get around it.
 
+### Which failure should somebody look into first?
+
+```sh
+node src/cli.js next                         # needs psql and any Postgres database
+```
+
+Exact matching answers one red check at a time. This question needs the whole history at once: which failures keep coming back, on how many branches, and have no approved cause? The command copies the records from Meko into Postgres and counts them there with [one SQL query](src/sql.js). Put the login in `.env` as `PGHOST`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`. When it is set, agents get a seventh tool, `next_to_investigate`, so an agent with time to spare can pick the most expensive open failure, look for its cause and propose it.
+
+Meko stays the memory. The tables can be dropped and filled again, and no answer to a red check depends on them. Try it on our public data, without a Meko key: `node src/cli.js next --file data/history.jsonl`. The same tables give the same 2,009 of 3,826 repeats as our own code.
+
 ## How it uses Meko
 
 | Part of Meko | What it holds |
@@ -159,7 +169,7 @@ So it pays off where the same failures keep coming back. In our data, 27 of the 
 
 ## Limits
 
-- It reads logs from GitHub Actions for Go, Ginkgo, Vitest, Jest, Node's own test runner, pytest and Python's unittest. When no test failed because an outside server did not answer, it names the server ("Connection to security.ubuntu.com: address not found") and follows the same rules. Any other failed build without a failed test has to be read by hand.
+- It reads logs from GitHub Actions for Go, Ginkgo, Vitest, Jest, Node's own test runner, pytest and Python's unittest. When no test failed because an outside server did not answer, it names the server ("Connection to security.ubuntu.com: address not found") and follows the same rules. When every Ginkgo test passed and only deleting the temp folder failed afterwards, it says that too ("Cleanup after the tests passed"). Any other failed build without a failed test has to be read by hand.
 - An earlier failure on your own feature branch is never used as evidence, because it may be your own break.
 - "Same error" means the same first 24 words after removing numbers, file paths and line references. So "got 5, want 6" and "got 7, want 8" count as the same error.
 - What a team shares depends on the role in Meko. We tested this with two Meko Cloud accounts, each with its own key. Approved causes reach everyone. The owner and people with the Maintainer role also get the failures that everyone else saved. A person with the Member role gets the causes and their own failures only. So invite teammates as Maintainers. Agents that share one key share everything.
@@ -172,6 +182,7 @@ So it pays off where the same failures keep coming back. In our data, 27 of the 
 - `src/parse.js`: finds failed tests and their error in a log, and cuts out the part about each one.
 - `src/ledger.js`: what is stored in Meko, and how it is read back.
 - `src/notes.js`: fix notes, similar fixes, and running weak searches again.
+- `src/sql.js`: the copy in Postgres, and the query for what to look into first.
 - `src/check.js`, `src/github.js`: check a run, record a rerun, learn from a repo.
 - `src/report.js`: the text an agent receives. The dashboard shows this same text.
 - `src/cli.js`, `src/mcp.js`, `src/server.js`, `web/`: the three ways to use it.

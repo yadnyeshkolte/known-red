@@ -33,6 +33,8 @@ One change in the log reader. When a whole Node test file crashes, Node prints o
 
 **Three projects are left.** Since 31 December GitHub answers "not found" for yugabyte/meko, so its new runs cannot be read. Its earlier answers stay.
 
+**One more kind of failure can be read.** 156 of the first 347 answers were "not readable". About half of those jobs run no tests, and others stopped while installing or building. But 23 of them were the same thing: in containerd, every test passed and then deleting the temp folder failed ("Device or resource busy"). 21 of these, on 18 branches, are one single failure. From now on that is read as "Cleanup after the tests passed" and follows the same rules as a failed test. None of the 6,411 failures in the history changed, and the old answers stay as they were. Since nothing older is in its memory, the first new one will still get "No earlier record".
+
 ## How it runs
 
 A GitHub job is set to run every 30 minutes (every 15 until the afternoon of 29 December). GitHub's timer started it only twice in the first day, so until 29 December we started the same job by hand in between. Since then each run starts the next one after a wait, until 10 January. A longer wait means that more reruns finish before we have answered. Those do not count for or against us. It saves the answers on the [`live` branch](https://github.com/yadnyeshkolte/known-red/tree/live). To run it yourself: `node eval/live.js add <folder>` saves new answers, `node eval/live.js score <folder>` reads the reruns and prints the score.

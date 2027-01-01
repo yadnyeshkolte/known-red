@@ -11,6 +11,8 @@ Tells a coding agent whether a red CI check already failed the same way on anoth
   - It means "rerun once", never "ignore".
   - If any failed job cannot be read, the run counts as yours. The one exception is a job that runs nothing itself and goes red because another job did (`isStatusJob`), and only when no job was cancelled, timed out or missing (`explained`). Keep both strict.
 - A connection failure (`connectionErrors` in `src/parse.js`) counts only when no test failed and the last lines name an outside server that did not answer. Never add 404, 403, checksums or lockfiles: those can be the author's own break.
+- A cleanup failure (`cleanupErrors` in `src/parse.js`) counts only when the suite says "0 Failed" and "PASS" and only "cannot remove" lines follow. Keep it strict. Vitest's own crash on Node 20 ("Map.groupBy is not a function") stays unreadable: it hides real failed tests.
+- Postgres (`src/sql.js`) is a copy for counting. Meko stays the source, no answer may depend on it, and everything must work without it. Text from logs goes in only as COPY data. The password goes to `psql` in its environment, never in its arguments.
 - `follow` is what the GitHub Action runs. It may start one rerun, only for a first attempt with the answer "Seen before", and only when the project turned that on. It never checks out the run's code.
 - Each distinct failure has its own Meko conversation ids (`caseOf`), one for records and one for answers. A search over the whole datapack loses exact matches behind lookalikes.
 - Failure and rerun records are only added, never changed.
