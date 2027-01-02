@@ -12,3 +12,10 @@
 {"repo":"containerd/containerd","run":52681173355,"job":"Linux Integration (io.containerd.runc.v2, runc, ubuntu-22.04, systemd)","attempt":2,"passed":true,"rerunAt":"2026-12-31T20:20:19Z","late":false}
 {"repo":"vitejs/vite","run":52994140412,"job":"Build&Test: node-26, ubuntu-latest","attempt":2,"passed":true,"rerunAt":"2027-01-01T09:37:19Z","late":false}
 {"repo":"vitejs/vite","run":52994140412,"job":"Build&Test: node-20, ubuntu-latest","attempt":2,"passed":true,"rerunAt":"2027-01-01T09:37:47Z","late":false}
+{"repo":"containerd/containerd","run":53215617427,"job":"E2E / Kubernetes Node","attempt":2,"passed":false,"rerunAt":"2027-01-02T07:00:46Z","late":false}
+{"repo":"containerd/containerd","run":53215617427,"job":"Kata Containers integration (non-blocking) systemd","attempt":2,"passed":false,"rerunAt":"2027-01-02T06:45:16Z","late":false}
+{"repo":"containerd/containerd","run":53215617427,"job":"Kata Containers integration (non-blocking) cgroupfs","attempt":2,"passed":false,"rerunAt":"2027-01-02T06:43:05Z","late":false}
+{"repo":"containerd/containerd","run":53215592467,"job":"E2E / Kubernetes Node","attempt":2,"passed":true,"rerunAt":"2027-01-02T07:03:55Z","late":false}
+{"repo":"containerd/containerd","run":53215592467,"job":"CRI-in-UserNS (systemd)","attempt":2,"passed":true,"rerunAt":"2027-01-02T06:42:28Z","late":false}
+{"repo":"containerd/containerd","run":53215592467,"job":"Kata Containers integration (non-blocking) cgroupfs","attempt":2,"passed":false,"rerunAt":"2027-01-02T06:44:58Z","late":false}
+{"repo":"containerd/containerd","run":53215592467,"job":"Kata Containers integration (non-blocking) systemd","attempt":2,"passed":false,"rerunAt":"2027-01-02T06:48:09Z","late":false}
