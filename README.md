@@ -48,7 +48,15 @@ npm test
 npm run eval          # replays 39 real CI failures, needs no key
 ```
 
-Then connect Meko in one of two ways:
+Ask about a real failed run before you have a Meko account. This compares it with the public failures in [`data/`](data), and saves nothing:
+
+```sh
+node src/cli.js check https://github.com/vitejs/vite/actions/runs/53221863364/attempts/1 --file data/history.jsonl
+```
+
+It works for failed runs of the public projects in that file. The file stands still: only with Meko does an answer become part of what the next agent knows.
+
+For your own project, connect Meko in one of two ways:
 
 - **Meko Cloud:** copy `.env.example` to `.env` and put your API key in it. If Meko cannot create the `ci-failures` datapack, add `--pack` with the name of one you have ([more](DEVELOPER.md#2-connect-meko-the-memory)). In a team, one person runs Known Red first and shares the `ci-failures` datapack in Meko, with the Maintainer role. The others join it before their first check, or they get a separate one with the same name.
 - **Meko on your computer:** if you already have it, start it and add `--local` to each command. On 1 January 2027 its installer and its GitHub page did not open, so a new setup needs Meko Cloud.
@@ -189,6 +197,7 @@ So it pays off where the same failures keep coming back. In our data, 27 of the 
 - `src/parse.js`: finds failed tests and their error in a log, and cuts out the part about each one.
 - `src/ledger.js`: what is stored in Meko, and how it is read back.
 - `src/notes.js`: fix notes, similar fixes, and running weak searches again.
+- `src/saved.js`: the saved copy for a first try without Meko.
 - `src/sql.js`: the copy in Postgres, and the query for what to look into first.
 - `src/check.js`, `src/github.js`: check a run, record a rerun, learn from a repo.
 - `src/report.js`: the text an agent receives. The dashboard shows this same text.

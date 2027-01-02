@@ -9,10 +9,13 @@ import { checkRun, recordRerun, learn, follow } from './check.js';
 import { report, summary } from './report.js';
 import { saveNote, replayGaps, openGaps } from './notes.js';
 import * as sql from './sql.js';
+import { SavedCopy } from './saved.js';
+import { readTarget } from './github.js';
 
 const HELP = `known-red: was this CI failure already red somewhere else?
 
   known-red check <run link>            check a failed GitHub Actions run and save the reasoning
+                                        (--file data/history.jsonl tries it without a Meko account: four public projects, saves nothing)
   known-red rerun <run link>            after a rerun, record whether it passed
   known-red follow <run link>           what the GitHub Action runs: check a failed run, or save what its rerun did
                                         (--rerun also runs the failed jobs once more after "Seen before")
@@ -52,7 +55,11 @@ async function open() {
 }
 
 const commands = {
-  async check() { console.log(report(await checkRun(await open(), target, extra))); },
+  async check() {
+    if (!opt.file) return console.log(report(await checkRun(await open(), target, extra)));
+    const copy = new SavedCopy(opt.file); copy.mustKnow(readTarget(target, extra).repo);
+    console.log(`${report(await checkRun(copy, target, extra, { trace: false }))}\n\n${copy.note}`);
+  },
   async rerun() {
     const r = await recordRerun(await open(), target, extra);
     if (!r.length) console.log('No finished rerun with a clear result for this run.');

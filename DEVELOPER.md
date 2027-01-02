@@ -6,7 +6,7 @@ Thank you for testing this. You need no earlier knowledge of the project.
 
 **What we want from you.** Run it on a real failed check from your own project and tell us if the answer was right. A wrong or useless answer helps us as much as a good one.
 
-## Part 1: a first look, no account needed
+## Part 1: a first look, no Meko account needed
 
 1. Open the [live demo](https://known-red.yadnyeshkolte.workers.dev), make the call on the five red checks, and click a few lamps on the board.
 2. Get the code and run its tests. You need [Node](https://nodejs.org) 22 or newer. There is nothing else to install.
@@ -19,6 +19,14 @@ npm run eval      # replays 39 real failures from public projects
 ```
 
 The last line of `npm run eval` should say: `Real failures wrongly called "seen before": 0`
+
+3. Ask about a real failed run. This needs the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`, because GitHub shows logs only to people who are signed in.
+
+```sh
+node src/cli.js check https://github.com/vitejs/vite/actions/runs/53221863364/attempts/1 --file data/history.jsonl
+```
+
+This Vite run failed on 2 January 2027. It is compared with a saved copy of 6,411 public failures from November and December, so the answer should be "Seen before on another branch". You can use any other failed run of vitejs/vite, prometheus/prometheus or containerd/containerd. Nothing is saved. GitHub deletes logs after about three months, so take a newer run if this one is gone.
 
 If you have no time for Part 2, stop here and [send your feedback](#send-your-feedback). It still helps.
 
@@ -35,7 +43,7 @@ It only reads from GitHub. It never changes your code, your branches or your run
 
 ### 1. Sign in to GitHub
 
-Install the [GitHub CLI](https://cli.github.com), then:
+Skip this if you did it in Part 1. Install the [GitHub CLI](https://cli.github.com), then:
 
 ```sh
 gh auth login
@@ -102,6 +110,7 @@ claude mcp add known-red -- node "$PWD/src/cli.js" mcp
 
 | You see | Do this |
 |---|---|
+| This file has no failures of your project | `--file` knows only the public projects in it. For your own project, do Part 2 |
 | MEKO_API_KEY is empty | Do step 2. The file must be called `.env` and be in the `known-red` folder |
 | Meko could not create the datapack | This is on Meko's side. Use `--pack` with a datapack that you have, as described in step 2 |
 | Pass datapack_id (UUID) | You have a version from before 2 January 2027. Run `git pull` and try again |
