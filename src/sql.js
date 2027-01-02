@@ -73,7 +73,7 @@ export function psql(script, { run = spawn, env = process.env } = {}) {
 /** A history file brings its causes along in a causes.json beside it, so the list leaves those failures out too. */
 export function savedCauses(file) {
   const path = join(dirname(file), 'causes.json');
-  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).map((c) => ({ ...c, key: keyOf(c), at: c.merged })) : [];
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).map((c) => ({ ...c, key: keyOf(c), at: c.merged ?? c.at })) : [];
 }
 
 export const load = (failures, causes, opts) => psql(loadScript(failures, causes), opts);

@@ -92,7 +92,7 @@ const commands = {
     const ask = createInterface({ input: process.stdin, output: process.stdout });
     try {
       for (const p of list) {
-        console.log(`\n${p.repo}  ${plain(p.test)}\n  Error: ${plain(p.error)}\n  Cause: ${plain(p.text)}\n  Fix:   ${p.pr ?? 'no pull request given'}\n  Found by ${p.by ?? 'an unnamed agent'} on ${p.at.slice(0, 10)}`);
+        console.log(`\n${p.repo}  ${plain(p.test)}\n  Error: ${plain(p.error)}\n  Cause: ${plain(p.text)}\n  Fix:   ${p.pr ?? 'no pull request given'}\n  Found by ${p.by ?? 'an unnamed agent'} on ${p.at.slice(0, 10)}${p.replaces ? `. This replaces ${p.replaces} earlier wording${p.replaces > 1 ? 's' : ''} by the same agent` : ''}`);
         const a = (await ask.question('Share this with every agent? yes, no, or Enter to decide later: ')).trim().toLowerCase();
         if (a !== 'yes' && a !== 'no') continue;
         if (a === 'no') { await ledger.review(p, false); console.log('Rejected. No agent will see it.'); continue; }

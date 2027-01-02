@@ -211,6 +211,18 @@ test('a search that found nothing is run again after the missing note is saved',
   assert.match((await agent(ledger, 'codex', ['find_similar_fixes', { test: f.test, error: f.error }]))[0], /do not show that yours has the same cause[^]*clock twice/);
 });
 
+test('a corrected cause replaces the earlier one by the same agent, also after a person has decided', async () => {
+  const ledger = await new Ledger(fakeMeko()).open(); ledger.by = 'codex';
+  const wait = () => new Promise((done) => setTimeout(done, 3));
+  await ledger.propose({ ...f, text: 'It is a race, and that is certain.' }); await wait();
+  await ledger.propose({ ...f, text: 'It is a race. The log does not show the order.' }); await wait();
+  ledger.by = 'claude-code'; await ledger.propose({ ...f, text: 'The port is taken.' });
+  const list = await ledger.proposals();
+  assert.deepEqual(list.map((p) => [p.by, p.text, p.replaces]), [['codex', 'It is a race. The log does not show the order.', 1], ['claude-code', 'The port is taken.', 0]]);
+  await ledger.review(list[0], false);
+  assert.deepEqual((await ledger.proposals()).map((p) => p.by), ['claude-code'], 'the earlier wording does not come back');
+});
+
 test('a proposal needs a real pull request link', async () => {
   const ledger = await new Ledger(fakeMeko()).open();
   await assert.rejects(ledger.propose({ ...f, text: 'x', pr: 'javascript:alert(1)' }), /github.com/);

@@ -149,11 +149,16 @@ export class Ledger {
     return rid;
   }
 
-  /** Proposals that no person has looked at yet, oldest first. */
+  /** Proposals that no person has looked at yet, oldest first. An agent's later proposal for the same failure corrects its earlier one and replaces it for good. */
   async proposals() {
     const rows = await this.readAll(PROPOSED); // a person is waiting for this list
-    const done = new Set(rows.filter((r) => r.kind === 'review').map((r) => r.of));
-    return [...new Map(rows.filter((r) => r.kind === 'proposal' && !done.has(r.rid)).map((r) => [r.rid, r])).values()].sort((a, b) => (a.at < b.at ? -1 : 1));
+    const done = new Set(rows.filter((r) => r.kind === 'review').map((r) => r.of)); const latest = new Map();
+    const all = [...new Map(rows.filter((r) => r.kind === 'proposal').map((r) => [r.rid, r])).values()].sort((a, b) => (a.at < b.at ? -1 : 1));
+    for (const r of all) {
+      const same = r.by ? `${r.key} ${r.by}` : r.rid;
+      latest.set(same, { ...r, replaces: latest.has(same) ? latest.get(same).replaces + 1 : 0 });
+    }
+    return [...latest.values()].filter((r) => !done.has(r.rid)).sort((a, b) => (a.at < b.at ? -1 : 1));
   }
 
   /** A person's decision, written down last: if sharing the cause fails, the proposal stays in the list. */
