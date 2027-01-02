@@ -33,6 +33,19 @@ The first two rows are one mark. No rule was changed afterwards to pass.
 - The 9 server failures that nobody reran were read by hand. All were real problems outside the project.
 - `eval/december.js` gives one of the 2,651 jobs a different answer than the first run did (421 "Seen before" instead of 422). The first run also remembered jobs with more than 25 failed tests, which Known Red never saves. No mark changes.
 
+## A hint that we dropped
+
+A test often runs in several versions, with a different input each time. When there was "No earlier record", we wanted to add a line: another version of this test failed with the same error on another branch. The marks were written down before the replay, on the December runs that we had not looked at:
+
+| Mark | Needed | Result |
+|---|---|---|
+| The hint appears on enough "No earlier record" failures | 5% | **Missed:** 4.8% (17 of 355) |
+| With a hint, the failure turned out not to be the author's | 70% | **Missed:** 53% (9 of 17) |
+| The same, compared with no hint | 20 points more | Reached: 53% against 23% (78 of 338) |
+| Known real failures that got a hint | 0 | Reached: 0 of 12 |
+
+"Not the author's" means that the same commit passed on a rerun, or that exactly this failure came on another branch in the next 14 days. For the rest we do not know. So the hint says something, but it is rare and right too seldom to put in front of an agent. Known Red does not show it. Run it yourself: `node eval/similar.js`.
+
 ## How often a failure is a repeat
 
 Of the 3,826 failures from 1 November to 28 December, **2,009 (53%) had already happened on another branch**: same project, same test, same error, another commit. For 1,822 of them (48%), the earlier one was at least a day old. Print it without a key: `node eval/repeats.js`.
