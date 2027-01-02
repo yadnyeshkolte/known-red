@@ -156,7 +156,7 @@ export class Ledger {
     const all = [...new Map(rows.filter((r) => r.kind === 'proposal').map((r) => [r.rid, r])).values()].sort((a, b) => (a.at < b.at ? -1 : 1));
     for (const r of all) {
       const same = r.by ? `${r.key} ${r.by}` : r.rid;
-      latest.set(same, { ...r, replaces: latest.has(same) ? latest.get(same).replaces + 1 : 0 });
+      latest.set(same, { ...r, replaced: latest.has(same) ? [...latest.get(same).replaced, latest.get(same).text] : [] });
     }
     return [...latest.values()].filter((r) => !done.has(r.rid)).sort((a, b) => (a.at < b.at ? -1 : 1));
   }

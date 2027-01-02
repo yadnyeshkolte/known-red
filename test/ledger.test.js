@@ -218,7 +218,7 @@ test('a corrected cause replaces the earlier one by the same agent, also after a
   await ledger.propose({ ...f, text: 'It is a race. The log does not show the order.' }); await wait();
   ledger.by = 'claude-code'; await ledger.propose({ ...f, text: 'The port is taken.' });
   const list = await ledger.proposals();
-  assert.deepEqual(list.map((p) => [p.by, p.text, p.replaces]), [['codex', 'It is a race. The log does not show the order.', 1], ['claude-code', 'The port is taken.', 0]]);
+  assert.deepEqual(list.map((p) => [p.by, p.text, p.replaced]), [['codex', 'It is a race. The log does not show the order.', ['It is a race, and that is certain.']], ['claude-code', 'The port is taken.', []]]);
   await ledger.review(list[0], false);
   assert.deepEqual((await ledger.proposals()).map((p) => p.by), ['claude-code'], 'the earlier wording does not come back');
 });

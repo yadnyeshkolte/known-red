@@ -189,6 +189,7 @@ So it pays off where the same failures keep coming back. In our data, 27 of the 
 - "Same error" means the same first 24 words after removing numbers, file paths and line references. So "got 5, want 6" and "got 7, want 8" count as the same error.
 - What a team shares depends on the role in Meko. We tested this with two Meko Cloud accounts, each with its own key. Approved causes reach everyone. The owner and people with the Maintainer role also get the failures that everyone else saved. A person with the Member role gets the causes and their own failures only. So invite teammates as Maintainers. Agents that share one key share everything.
 - It saves part of each failed test's log in your Meko, up to 24,000 characters for each failure. GitHub hides the secrets it knows about, but anything else a test prints is saved too. On Meko's free plan a saved file expires 30 days after it was last read. The datapack's owner can delete files in the Meko portal.
+- "The same error" can hide a difference. The saved text of one Kubernetes check ends before the measured value, so a reading of zero and a reading that is too high count as the same failure. We read 28 logs of its two records on 2 January 2027: 10 were zero and 18 too high, and both records held some of each. The count of branches stays right, but a cause has to fit both.
 - Meko's free plan has a lifetime limit on searches. A check uses one search for each distinct failed test.
 
 ## The code
