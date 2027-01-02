@@ -51,6 +51,11 @@ gh auth login
 cp .env.example .env      # then open .env and paste the key after MEKO_API_KEY=
 ```
 
+**Look at the Datapacks page in Meko before you go on.** Known Red makes its own datapack, called `ci-failures`. On 2 January 2027 Meko answered "Could not create the datapack" on two accounts we know of. If you get that message:
+
+- You have a datapack, such as `meko_default_datapack`: add `--pack meko_default_datapack` to every command below. Known Red's records are then saved beside whatever else is in it.
+- You have none: ask somebody to share one with you as Maintainer, and add `--pack` with its name. The owner of that datapack can see what you save in it.
+
 The free plan has a lifetime limit on searches and saved records. This test uses a small part of it: one search for each different failed test you ask about, and one record for each failure it saves.
 
 **Meko on your own computer.** On 1 January 2027 Meko's installer and its GitHub page did not open, so we cannot offer that way to a new tester now. If you already have it, run `meko start` and add `--local` to every command below. Then nothing is saved outside your computer.
@@ -65,7 +70,7 @@ It prints how many failures it saved. GitHub deletes old logs, so some runs may 
 
 ### 4. Ask about one failed run
 
-Open a failed run on GitHub, copy its link, and run:
+Pick a run in which a **test** failed. Known Red has nothing to compare when only a lint check, a build or a coverage limit failed. Open the run on GitHub, copy its link, and run:
 
 ```sh
 node src/cli.js check https://github.com/OWNER/REPO/actions/runs/NUMBER
@@ -98,6 +103,8 @@ claude mcp add known-red -- node "$PWD/src/cli.js" mcp
 | You see | Do this |
 |---|---|
 | MEKO_API_KEY is empty | Do step 2. The file must be called `.env` and be in the `known-red` folder |
+| Meko could not create the datapack | This is on Meko's side. Use `--pack` with a datapack that you have, as described in step 2 |
+| Pass datapack_id (UUID) | You have a version from before 2 January 2027. Run `git pull` and try again |
 | Meko says there were too many requests | Wait a minute and run the command again |
 | Cannot reach Meko on this computer | You added `--local`. Leave it out, or run `meko start` |
 | The GitHub CLI (gh) is not installed | Do step 1 |
@@ -128,7 +135,7 @@ Please write what you really think, good or bad.
 claude mcp remove known-red                 # only if you connected Claude Code
 ```
 
-In the Meko portal, delete the datapack `ci-failures` and then the API key. Then delete the `known-red` folder. Your `.env` goes with it.
+In the Meko portal, delete the datapack `ci-failures` and then the API key. If you used `--pack` with another datapack, do not delete that one: it can hold other things. Then delete the `known-red` folder. Your `.env` goes with it.
 
 ## Want to read the code?
 

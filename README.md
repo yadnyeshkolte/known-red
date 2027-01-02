@@ -50,7 +50,7 @@ npm run eval          # replays 39 real CI failures, needs no key
 
 Then connect Meko in one of two ways:
 
-- **Meko Cloud:** copy `.env.example` to `.env` and put your API key in it. In a team, one person runs Known Red first and shares the `ci-failures` datapack in Meko, with the Maintainer role. The others join it before their first check, or they get a separate one with the same name.
+- **Meko Cloud:** copy `.env.example` to `.env` and put your API key in it. If Meko cannot create the `ci-failures` datapack, add `--pack` with the name of one you have ([more](DEVELOPER.md#2-connect-meko-the-memory)). In a team, one person runs Known Red first and shares the `ci-failures` datapack in Meko, with the Maintainer role. The others join it before their first check, or they get a separate one with the same name.
 - **Meko on your computer:** if you already have it, start it and add `--local` to each command. On 1 January 2027 its installer and its GitHub page did not open, so a new setup needs Meko Cloud.
 
 ```sh

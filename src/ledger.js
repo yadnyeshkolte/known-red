@@ -10,7 +10,7 @@
 // With a key of their own, each member of a datapack searches and opens only what they saved. The list shows an owner everyone's text. So on Meko Cloud every record is also written into its text.
 // Every distinct failure has its own case in Meko: one conversation id for its records, one for the answers given about it.
 // Meko ranks by likeness, so in a busy repo the lookalikes push the exact matches out. Searching one case avoids that.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { keyOf, sameFailure, cleanBranch } from './match.js';
 import { outcomeText, recordText } from './report.js';
 
@@ -53,14 +53,25 @@ export class Ledger {
   // by: which agent is writing ("claude-code", "codex"). Unset for imports and the command line.
 
   async open() {
-    const setup = await this.meko.call('conversation_create', { agent_id: AGENT, title: 'Known Red: open the ledger' });
+    // Listing datapacks needs a conversation, and a conversation needs a datapack. An account without a default one can only start with an id of its own.
+    const setup = await this.meko.call('conversation_create', { agent_id: AGENT, title: 'Known Red: open the ledger' })
+      .catch((e) => { if (/datapack_id/.test(e.message)) return { id: randomUUID().replaceAll('-', '') }; throw e; });
     const list = await this.meko.call('datapack_list', { conversation_id: setup.id });
     const packs = Array.isArray(list) ? list : list.datapacks ?? [];
     const found = packs.find((p) => (p.datapack_name ?? p.name) === this.name);
-    this.pack = found?.datapack_id ?? found?.id
-      ?? (await this.meko.call('datapack_create', { conversation_id: setup.id, name: this.name, description: 'CI failures, what their reruns did, and known causes' })).datapack_id;
+    this.pack = found?.datapack_id ?? found?.id ?? await this.create(setup.id, packs.map((p) => p.datapack_name ?? p.name));
     this.conversation = (await this.meko.call('conversation_create', { datapack_id: this.pack, agent_id: AGENT, title: 'Known Red ledger' })).id;
     return this;
+  }
+
+  async create(conversation_id, others) {
+    try {
+      return (await this.meko.call('datapack_create', { conversation_id, name: this.name, description: 'CI failures, what their reruns did, and known causes' })).datapack_id;
+    } catch (e) {
+      throw new Error(`Meko could not create the datapack "${this.name}" (${e.message}). ${others.length
+        ? `Nothing was saved. To use one you already have, add --pack NAME to the command. You have: ${others.join(', ')}.`
+        : 'Nothing was saved. This account has no datapack at all, so Known Red has nowhere to save. Try again later, or ask somebody to share a datapack with you and add --pack NAME.'}`);
+    }
   }
 
   ask(tool, args) {

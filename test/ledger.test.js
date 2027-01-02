@@ -425,3 +425,32 @@ test('a zero byte in the test output does not stop the record from being saved',
   const r = toRecord({ ...f, error: 'got \0 but wanted one' });
   assert.equal(r.error, 'got  but wanted one'); assert.equal(r.key, toRecord({ ...f, error: r.error }).key);
 });
+
+/** A Meko account whose default datapack is missing. */
+function bareAccount(packs, { create } = {}) {
+  const calls = [];
+  return { calls, async call(tool, a) {
+    calls.push([tool, a]);
+    if (tool === 'conversation_create') { if (!a.datapack_id) throw new Error('conversation_create: Pass datapack_id (UUID). Use datapack_search(query=...) to find it.'); return { id: 'c1' }; }
+    if (!a.conversation_id) throw new Error(`${tool}: Pass conversation_id from the stored chat (conversation_create / add_message).`);
+    if (tool === 'datapack_list') return { datapacks: packs };
+    if (tool === 'datapack_create' && create) return { datapack_id: create };
+    throw new Error('datapack_create: Could not create the datapack. Please try again.');
+  } };
+}
+
+test('an account without a default datapack can use one that is shared with it, or a new one', async () => {
+  const shared = await new Ledger(bareAccount([{ datapack_id: 'p7', datapack_name: 'team' }]), { name: 'team' }).open();
+  assert.equal(shared.pack, 'p7'); assert.equal(shared.conversation, 'c1');
+  assert.equal((await new Ledger(bareAccount([], { create: 'p8' })).open()).pack, 'p8');
+});
+
+test('when Meko cannot create the datapack, the message says what to do', async () => {
+  await assert.rejects(new Ledger(bareAccount([{ datapack_id: 'p7', datapack_name: 'team' }])).open(), /could not create the datapack "ci-failures".*--pack NAME.*You have: team/);
+  await assert.rejects(new Ledger(bareAccount([])).open(), /no datapack at all/);
+});
+
+test('any other error while opening is passed on, not hidden', async () => {
+  const meko = { async call() { throw new Error('conversation_create: Invalid key'); } };
+  await assert.rejects(new Ledger(meko).open(), /Invalid key/);
+});
