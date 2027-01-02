@@ -31,3 +31,8 @@
 {"repo":"containerd/containerd","run":53215670737,"job":"Kata Containers integration (non-blocking) cgroupfs","attempt":3,"passed":false,"rerunAt":"2027-01-02T07:41:05Z","late":false}
 {"repo":"containerd/containerd","run":53215659221,"job":"Kata Containers integration (non-blocking) cgroupfs","attempt":3,"passed":false,"rerunAt":"2027-01-02T07:40:21Z","late":false}
 {"repo":"containerd/containerd","run":53215659221,"job":"Kata Containers integration (non-blocking) systemd","attempt":3,"passed":false,"rerunAt":"2027-01-02T07:41:11Z","late":false}
+{"repo":"containerd/containerd","run":53215617427,"job":"E2E / Kubernetes Node","attempt":3,"passed":true,"rerunAt":"2027-01-02T07:55:44Z","late":false}
+{"repo":"containerd/containerd","run":53215617427,"job":"Kata Containers integration (non-blocking) systemd","attempt":3,"passed":false,"rerunAt":"2027-01-02T07:43:17Z","late":false}
+{"repo":"containerd/containerd","run":53215617427,"job":"Kata Containers integration (non-blocking) cgroupfs","attempt":3,"passed":false,"rerunAt":"2027-01-02T07:38:45Z","late":false}
+{"repo":"containerd/containerd","run":53215592467,"job":"Kata Containers integration (non-blocking) cgroupfs","attempt":3,"passed":false,"rerunAt":"2027-01-02T07:37:31Z","late":false}
+{"repo":"containerd/containerd","run":53215592467,"job":"Kata Containers integration (non-blocking) systemd","attempt":3,"passed":false,"rerunAt":"2027-01-02T07:41:55Z","late":false}
